@@ -124,17 +124,12 @@ def run_one(simulation, name: str, capacity_bytes: int, half_life: float) -> tup
     metrics = MetricsAccumulator(simulation.resources, capacity_bytes=capacity_bytes)
     metrics.consume_all(events)
     summary = metrics.summary
-    evictions = sum(len(event.evicted) for event in events)
-    oversized = sum(1 for event in events
-                    if simulation.resources[event.request.key].size_bytes > capacity_bytes)
-    utilization = sum(event.cache_used_bytes for event in events) / (
-        len(events) * capacity_bytes)
     row = {
         "requests": summary.requests, "hits": summary.hits, "misses": summary.misses,
         "request_hit_rate": summary.request_hit_rate, "byte_hit_rate": summary.byte_hit_rate,
         "average_response_ms": summary.average_response_ms, "origin_bytes": summary.origin_bytes,
-        "evictions": evictions, "oversized_requests": oversized,
-        "avg_cache_utilization": utilization,
+        "evictions": summary.evictions, "oversized_requests": summary.oversized_requests,
+        "avg_cache_utilization": summary.average_cache_utilization,
     }
     clients = [{"client_id": c.client_id, "requests": c.requests, "hits": c.hits,
                 "request_hit_rate": c.request_hit_rate,

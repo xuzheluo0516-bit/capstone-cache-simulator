@@ -43,6 +43,11 @@ class MetricsSummary:
     byte_hit_rate: float | None
     average_response_ms: float | None
     per_client: tuple[ClientMetrics, ...]
+    # Added for the course's extended metric list. They default so that code
+    # constructing a MetricsSummary by hand keeps working.
+    evictions: int = 0
+    oversized_requests: int | None = None
+    average_cache_utilization: float | None = None
 
 
 class MetricsAccumulator:
@@ -70,6 +75,9 @@ class MetricsAccumulator:
         self._hit_bytes = 0
         self._origin_bytes = 0
         self._total_response_ms = 0.0
+        self._evictions = 0
+        self._oversized_requests = 0
+        self._used_bytes_sum = 0
         self._clients: dict[str, dict[str, float | int]] = {}
 
     def consume(self, event: RequestResult) -> MetricsSnapshot:
@@ -98,6 +106,18 @@ class MetricsAccumulator:
         self._requests += 1
         self._request_bytes += resource_size
         self._total_response_ms += event.response_ms
+        # Evictions: resources removed to make room for this request's resource.
+        self._evictions += len(event.evicted)
+        if self._capacity_bytes is not None:
+            # Oversized: the resource is larger than the whole cache, so it can
+            # never be stored (counted per request, hit or not -- it is always a miss).
+            if resource_size > self._capacity_bytes:
+                self._oversized_requests += 1
+            if self._capacity_bytes > 0:
+                # Occupied bytes after this request; the mean fraction of the
+                # capacity is _used_bytes_sum / (requests * capacity), computed
+                # from an exact integer sum.
+                self._used_bytes_sum += event.cache_used_bytes
         if event.hit:
             self._hits += 1
             self._hit_bytes += resource_size
@@ -168,6 +188,15 @@ class MetricsAccumulator:
                 else None
             ),
             per_client=tuple(clients),
+            evictions=self._evictions,
+            oversized_requests=(
+                self._oversized_requests if self._capacity_bytes is not None else None
+            ),
+            average_cache_utilization=(
+                self._used_bytes_sum / (self._requests * self._capacity_bytes)
+                if self._capacity_bytes and self._requests
+                else None
+            ),
         )
 
     def reset(self) -> None:
@@ -176,4 +205,6 @@ class MetricsAccumulator:
         self._requests = self._hits = self._misses = 0
         self._request_bytes = self._hit_bytes = self._origin_bytes = 0
         self._total_response_ms = 0.0
+        self._evictions = self._oversized_requests = 0
+        self._used_bytes_sum = 0
         self._clients.clear()
