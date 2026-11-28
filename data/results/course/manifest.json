@@ -7,11 +7,12 @@
     5120,
     10240
   ],
+  "code_version": "5a3ebf1ef98066a622b37b5951a21f366f387c72",
   "command": "python d_experiments/course/run_course.py --output-dir <output-dir>",
   "completed_runs": 90,
-  "course_source_sha256": "33ab326aa9569ffae34c6b71681ec1bf14b6f58fbfafd3d914aae774f51e01c5",
+  "course_source_sha256": "34a5d7e8c7aa17a3ee0e726c91d2e53f5a472ab324d9e657dd3d73b2367c52cd",
   "dependency_versions": {
-    "package": null,
+    "package": "0.1.0",
     "python": "3.13.18"
   },
   "deterministic": true,
@@ -37,7 +38,7 @@
     "CUSTOM"
   ],
   "preregistration": "d_experiments/course/COURSE_PREREGISTRATION.md",
-  "source_sha256": "2ae10852d1388c264f04d3666f724c659c0e826a018c29e7691e90ce1b7b1d0f",
+  "source_sha256": "6cb92733c908c7c88525d394ed86953263daa0b20640a0c11bffc8fafb8ca328",
   "standard_capacity_KiB": 5120,
   "status": "complete",
   "workloads": [

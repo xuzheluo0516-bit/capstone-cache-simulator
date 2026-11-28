@@ -22,6 +22,10 @@ The committed aggregate grids contain 75 main rows, 75 mixed per-client rows, 25
 
 All manifests agree on the code revision and source hashes. Independently recomputing the hashes of `src/cache_simulator/*.py` and `d_experiments/*.py` from the audited tree matched the recorded values. Within each formal seed and workload, all capacities and policies reference the same resource and request SHA-256 values.
 
+## Regeneration after the core metrics change
+
+Adding the evictions / oversized-requests / average-utilization metrics to `src/cache_simulator/metrics.py` and the `--mode summary` option to `cli.py` changed the core source hash, so all 13 manifests were regenerated from the pipeline (`python d_experiments/run_all.py` and `python d_experiments/course/run_course.py`). Every committed table (CSV) was compared byte-for-byte with the previous version and is identical; only `source_sha256`, `code_version`, `dependency_versions` (the regeneration used Python 3.13.18 and package version 0.1.0) and the course manifest's `course_source_sha256` differ. The `code_version` of the drift and tuning manifests is the same revision, added as in earlier refreshes because those scripts do not record it.
+
 ## What this does not establish
 
 The committed archive contains aggregate CSVs and manifests, while per-run `summary.csv`, `clients.csv`, `events/`, and generated inputs remain in ignored scratch output. Therefore this audit cannot read those absent files, recompute every numerical aggregate from raw events, or verify recorded input hashes against the original bytes. Reproduction through `python d_experiments/run_all.py` and comparison with the committed tables is the separate numerical check. A manifest's `code_version` records the revision used for the original run; the source hash check verifies the code currently archived, not that a Git history commit remains available forever.

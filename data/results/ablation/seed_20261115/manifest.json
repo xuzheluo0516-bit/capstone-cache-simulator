@@ -7,7 +7,7 @@
     1048576
   ],
   "capacity_unit": "bytes; KiB = 1024 bytes",
-  "code_version": "170da5de4cdaf3054b856c9689848a0b22c8687e",
+  "code_version": "5a3ebf1ef98066a622b37b5951a21f366f387c72",
   "command": "python -m cache_simulator.experiments",
   "completed_runs": 60,
   "counts": {
@@ -15,7 +15,7 @@
   },
   "dependency_versions": {
     "package": "0.1.0",
-    "python": "3.14.6"
+    "python": "3.13.18"
   },
   "experiment_source_sha256": "b004ddd3086751a7b5864351e73c2487f2d184e3d59647d32aa362abad5a9308",
   "hit_latency_ms": 5.0,
@@ -827,6 +827,6 @@
   ],
   "schema_version": 1,
   "seed": 20261115,
-  "source_sha256": "2ae10852d1388c264f04d3666f724c659c0e826a018c29e7691e90ce1b7b1d0f",
+  "source_sha256": "6cb92733c908c7c88525d394ed86953263daa0b20640a0c11bffc8fafb8ca328",
   "status": "complete"
 }

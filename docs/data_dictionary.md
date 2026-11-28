@@ -159,6 +159,9 @@ miss), and t_i the response time in milliseconds.
 | Byte hit rate | sum(h_i × s_i) / sum(s_i) |
 | Average response time | sum(t_i) / N |
 | Origin traffic | sum(s_i for every miss), in bytes |
+| Cache evictions | sum over requests of the number of resources removed to make room (`len(event.evicted)`) |
+| Oversized requests | number of requests whose resource size is greater than the cache capacity (such a resource can never be stored); undefined (None) when no capacity is given |
+| Average cache utilization | sum(bytes in use after request i) / (N × capacity), a fraction in [0, 1] (shown as a percentage in the CLI); undefined when no capacity is given or capacity is 0 |
 
 Repeated requests count repeatedly in the request-byte denominator and
 numerator as appropriate. Oversized-resource misses also contribute their
@@ -169,6 +172,13 @@ For each client, request hit rate is that client's hits divided by that
 client's request count, and average response time is that client's response
 time sum divided by that client's request count. Client results are reported
 in first-seen client order.
+
+The three metrics after "Origin traffic" were added to the simulator core for
+the updated course requirements. They are also exposed by
+`python -m cache_simulator ... --mode summary [--format json]`, whose JSON keys are
+`evictions`, `oversized_requests` and `average_cache_utilization`. The course
+experiment tables (`data/results/course/course_runs.csv`) contain the same values,
+and `tests/test_course_traces.py` checks them against an independent simulator.
 
 ### 5.1 Empty and zero-denominator behavior
 
