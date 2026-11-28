@@ -26,6 +26,7 @@ from __future__ import annotations
 import argparse
 import csv
 import hashlib
+import subprocess
 import sys
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -77,6 +78,17 @@ DIST_FIELDS = ("workload", "resource", "requests", "size_bytes")
 
 def sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def code_version() -> str | None:
+    """Git revision of the checkout that produced the results, when available."""
+    try:
+        return subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], stderr=subprocess.DEVNULL, text=True,
+            timeout=5, cwd=HERE,
+        ).strip()
+    except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
+        return None
 
 
 def course_source_sha256() -> str:
@@ -210,6 +222,7 @@ def run_all(resources: Path, requests_dir: Path, output_dir: Path, half_life: fl
         "source_sha256": core_source_sha256(),
         "course_source_sha256": course_source_sha256(),
         "dependency_versions": dependency_versions(),
+        "code_version": code_version(),
         "command": "python d_experiments/course/run_course.py --output-dir <output-dir>",
     }
     write_manifest(output_dir / "manifest.json", manifest)
