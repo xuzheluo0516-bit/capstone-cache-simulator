@@ -17,7 +17,7 @@ from .engine import (
 )
 from .input_parser import InputValidationError, load_inputs
 from .metrics import MetricsAccumulator
-from .output import render_events
+from .output import render_events, render_summary
 from .policies import FIFOPolicy, LFUPolicy, LRUPolicy
 from .gdsf import GDSFPolicy
 from .rwcsf import RWCSFPolicy
@@ -71,6 +71,19 @@ def build_parser() -> argparse.ArgumentParser:
         default=DEFAULT_POLICY_NAME,
         help="Replacement policy to use (default: %(default)s).",
     )
+    parser.add_argument(
+        "--mode",
+        choices=("events", "summary"),
+        default="events",
+        help="events: the per-request event table in the reference CSV format "
+        "(default, unchanged). summary: the performance metrics instead.",
+    )
+    parser.add_argument(
+        "--format",
+        choices=("text", "json"),
+        default="text",
+        help="Summary format when --mode summary is used (default: %(default)s).",
+    )
     return parser
 
 
@@ -109,7 +122,19 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     metrics = MetricsAccumulator(simulation.resources, capacity_bytes=args.capacity)
     snapshots = metrics.consume_all(results)
-    print(render_events(results, snapshots), end="")
+    if args.mode == "summary":
+        print(
+            render_summary(
+                metrics.summary,
+                policy=args.policy,
+                capacity_bytes=args.capacity,
+                hit_latency_ms=args.hit_latency,
+                fmt=args.format,
+            ),
+            end="",
+        )
+    else:
+        print(render_events(results, snapshots), end="")
     return 0
 
 

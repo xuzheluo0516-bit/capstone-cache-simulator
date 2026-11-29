@@ -148,10 +148,15 @@ class ExperimentTests(unittest.TestCase):
                 self.assertEqual(int(row["requests"]), 24)
                 self.assertEqual(int(row["hits"]) + int(row["misses"]), 24)
                 self.assertEqual(int(row["hit_bytes"]) + int(row["origin_bytes"]), int(row["request_bytes"]))
+                # Paths are recorded with "/" on every operating system.
+                self.assertNotIn("\\", row["events_file"])
                 event_path = root / row["events_file"]
                 self.assertTrue(event_path.is_file())
                 with event_path.open(newline="") as handle:
                     self.assertEqual(len(list(csv.DictReader(handle))), 24)
+            for run in manifest["runs"]:
+                for field in ("resources_file", "requests_file", "metadata_file", "events_file"):
+                    self.assertNotIn("\\", run[field], field)
             grouped = {}
             for run in manifest["runs"]:
                 key = (run["workload"], run["scale"], run["capacity_bytes"])

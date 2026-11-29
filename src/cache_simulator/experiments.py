@@ -149,12 +149,14 @@ def run_suite(
                 record = {
                     "workload": workload.kind, "scale": workload.scale,
                     "capacity_bytes": capacity, "policy": name,
-                    "resources_file": str(workload.resources_path.relative_to(output_dir)),
-                    "requests_file": str(workload.requests_path.relative_to(output_dir)),
-                    "metadata_file": str(workload.metadata_path.relative_to(output_dir)),
+                    # Relative paths are always written with "/" so manifests and summary.csv are
+                    # identical on Windows and POSIX.
+                    "resources_file": workload.resources_path.relative_to(output_dir).as_posix(),
+                    "requests_file": workload.requests_path.relative_to(output_dir).as_posix(),
+                    "metadata_file": workload.metadata_path.relative_to(output_dir).as_posix(),
                     "resources_sha256": resources_hash,
                     "requests_sha256": requests_hash,
-                    "events_file": str(events_path.relative_to(output_dir)),
+                    "events_file": events_path.relative_to(output_dir).as_posix(),
                     "status": "pending",
                 }
                 manifest["runs"].append(record)

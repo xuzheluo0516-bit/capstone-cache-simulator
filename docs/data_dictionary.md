@@ -159,6 +159,9 @@ miss), and t_i the response time in milliseconds.
 | Byte hit rate | sum(h_i × s_i) / sum(s_i) |
 | Average response time | sum(t_i) / N |
 | Origin traffic | sum(s_i for every miss), in bytes |
+| Cache evictions | sum over requests of the number of resources removed to make room (`len(event.evicted)`) |
+| Oversized requests | number of requests whose resource size is greater than the cache capacity (such a resource can never be stored); undefined (None) when no capacity is given |
+| Average cache utilization | sum(bytes in use after request i) / (N × capacity), a fraction in [0, 1] (shown as a percentage in the CLI); undefined when no capacity is given or capacity is 0 |
 
 Repeated requests count repeatedly in the request-byte denominator and
 numerator as appropriate. Oversized-resource misses also contribute their
@@ -169,6 +172,13 @@ For each client, request hit rate is that client's hits divided by that
 client's request count, and average response time is that client's response
 time sum divided by that client's request count. Client results are reported
 in first-seen client order.
+
+The three metrics after "Origin traffic" were added to the simulator core for
+the updated course requirements. They are also exposed by
+`python -m cache_simulator ... --mode summary [--format json]`, whose JSON keys are
+`evictions`, `oversized_requests` and `average_cache_utilization`. The course
+experiment tables (`data/results/course/course_runs.csv`) contain the same values,
+and `tests/test_course_traces.py` checks them against an independent simulator.
 
 ### 5.1 Empty and zero-denominator behavior
 
@@ -384,7 +394,7 @@ include `RWCSF_H5`, `RWCSF_H20`, `RWCSF_H100`, `RWCSF_H500`, plus `FIFO`,
 | `seed` | Tuning seed `31415` |
 | `scores_ms` | Score for each candidate, keyed by candidate value |
 | `chosen_half_life` | Selected half-life; the committed run selected `20` |
-| `source_sha256` | SHA-256 of the simulator sources (`src/cache_simulator/*.py`), copied from the tuning run's manifest; the hash of the `d_experiments/` scripts is `experiment_source_sha256` in `manifest.json` |
+| `source_sha256` | SHA-256 of the simulator sources (`src/cache_simulator/*.py`), copied from the tuning run's manifest; the hash of the top-level `d_experiments/*.py` source-file content is `experiment_source_sha256` in `manifest.json`; this hash does not include subdirectories |
 
 The formal seeds are `20261111` through `20261115`; the tuning seed must not
 appear in formal runs.
@@ -444,14 +454,22 @@ Every `manifest.json` produced by `run_suite()` records at least:
 | `hit_latency_ms` | Hit latency used for every run |
 | `initial_state` | Empty cache, no warm-up |
 | `policies`, `policy_parameters` | Policies and constructor parameters (for example `CUSTOM.half_life`) |
-| `code_version` | Tested Git revision when available |
-| `source_sha256` | SHA-256 of the simulator source used for the run |
-| `experiment_source_sha256` | SHA-256 of the `d_experiments/` scripts used for the run |
+| `code_version` | Git revision when the generator captures it; the committed drift value is a manual historical backfill (see `docs/results-audit.md`) |
+| `source_sha256` | SHA-256 of the archived `src/cache_simulator/` source files; a content identifier, not proof of a Git commit |
+| `experiment_source_sha256` | SHA-256 of the top-level `d_experiments/*.py` source-file content. It is a content identifier, not proof of the exact scripts used at runtime, and does not include subdirectories. |
 | `dependency_versions` | Python and package versions |
 | `planned_runs` | Number of conditions planned; written before the first run |
 | `completed_runs` | Number of conditions completed; written only when every planned run succeeds |
 | `runs` | Per-condition records |
 | `status` | `complete` when every run succeeded; absent from a failed manifest |
+
+The drift manifest is written directly by `run_drift.py`, not through
+`run_suite()`. Its generator does not record `code_version`; the committed
+drift value was manually backfilled as a historical annotation, not a
+runtime capture. The `h-tuning` manifest is produced through
+`run_suite()` and its `code_version` is captured automatically. The
+`course` manifest is produced by its own runner and audited separately;
+it is not part of the 12-manifest version-tuple check.
 
 A failed condition stops `run_suite()` before the final manifest write. The
 failed manifest therefore has no `completed_runs` and no `status`; the failing
