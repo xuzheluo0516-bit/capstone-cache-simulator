@@ -51,11 +51,29 @@ What was compared, and where:
 - **Other committed tables:** compared byte-for-byte after regeneration on Linux with Python 3.13.18 (the earlier files were generated with Python 3.14.6). All were identical except the single cell described next.
 - **Cross-platform (Windows) reruns by two team members** found two differences that were *not* caused by a change in the simulation: (1) two standard-deviation cells of `main/main_table.csv` (`repeated / CUSTOM`, 32 KiB `request_hit_rate_std` and 512 KiB `average_response_ms_std`) differed in the last digit, and (2) `h-tuning/summary.csv` contained backslashes in `events_file` on Windows. Both were traced to code, not to the simulation: (1) the standard deviation was computed with `(v - centre) ** 2`, and float `**` calls the platform's C `pow()`, which is not exact in the last bit and is inexact at *different* values on Linux and Windows (the per-seed inputs were verified identical on both systems; on Windows `d**2 != d*d` for one seed of the 32 KiB cell, on Linux for one seed of the 512 KiB cell). (2) the relative paths were written with `str(Path)`.
 - **Fix:** `common.stdev` and `analyze_fairness.jain` now use plain multiplication, and `experiments.py` writes relative paths with `as_posix()`. After the fix the only committed table that changed is `main_table.csv`, in one cell: `repeated / 512 KiB / CUSTOM / average_response_ms_std` changed from `0.9753457265326141` to `0.975345726532614` (the value obtained by exact arithmetic on the same per-seed inputs). The 32 KiB cell keeps its committed value. Means, hit rates, response times and every other cell are unchanged.
-- **Not claimed:** byte-identical output on every platform is only claimed for the operations verified above. The RW-CSF decay uses `2.0 ** x` with a fractional exponent, which also goes through the platform C library; no difference was observed in any reruns on Linux and on two Windows machines, but this is an observation, not a proof. Numerical equivalence and byte-level identity are different properties; the audit script checks structure, provenance and recomputed values exactly as before and has not been relaxed.
+- **Not claimed:** byte-identical output on every platform or every Python version is only claimed for the operations verified above and the Python 3.13.18 local regeneration described below. The RW-CSF decay uses `2.0 ** x` with a fractional exponent, which also goes through the platform C library; no difference was observed in any reruns on Linux and on two Windows machines, but this is an observation, not a proof. Numerical equivalence and byte-level identity are different properties; the audit script checks structure, provenance and recomputed values exactly as before and has not been relaxed.
 
-### Python-version scope for byte-for-byte reproducibility
+### Python-version scope and evidence level
 
-Byte-for-byte equality of the committed CSV tables has been verified on Python 3.12 and newer; the current 3.13.18 reruns are within that scope. Python 3.12 changed the implementation of `sum()`, so a Python 3.11 rerun can produce last-digit differences even when the underlying simulation is otherwise identical. A separate Python 3.11 rerun observed 190 numeric cells with differences in the last digit, with a maximum relative difference of about 1.3e-12. These differences do not affect any experimental conclusion. Cross-version numerical tests therefore use a reasonable tolerance and do not require all floating-point results to be byte-identical across Python versions. Python 3.11 is not an unreliable experimental environment, and a test failure caused by byte-level comparison is not evidence that the experimental results are wrong. This section does not claim that all platforms or all Python versions have been verified.
+The only recorded byte-for-byte regeneration evidence in the current repository/project materials is a local Linux regeneration on Python 3.13.18. Under that run, the seven course CSVs were byte-for-byte identical to the committed files, and the other committed tables were byte-for-byte identical except for the single `main_table.csv` cell described above. This is author-local verification, not a committed, independently runnable byte-comparison test; the raw regeneration output and diff are not committed. The byte-for-byte claim is therefore limited to Python 3.13.18 and the comparison objects above. It is not a claim that Python 3.12, Python 3.14+, or every platform has been verified for byte-for-byte reproduction.
+
+CI runs unit tests, the reference validator, and compile checks on Python 3.11, 3.12, and 3.13. CI success means those checks passed; it does not mean any committed CSV was regenerated and compared byte-for-byte. No Python 3.12 byte-for-byte regeneration evidence was found in the current repository/project materials, so this document does not claim one. Python 3.14+ has not been verified.
+
+A Python 3.11 rerun was reported by the author to produce last-digit differences in 190 numeric cells, with an observed maximum relative difference of about 1.3e-12. The corresponding rerun output and diff were not committed; this observation cannot be independently verified from the current repository. It does not show that Python 3.11 is an unreliable experimental environment, it is not evidence that the experimental results are wrong, and the observed last-digit differences do not affect the experimental conclusions. The numbers 190 and 1.3e-12 are author-reported local observations, not a committed or independently reproducible repository test result.
+
+The test suite does not use one project-wide cross-version tolerance. Different tests use different comparison methods:
+
+- `tests/test_main_pipeline.py:51-52` uses `assertAlmostEqual(..., places=15)` for two sample-standard-deviation values; lines 56 and 76 still use exact `assertEqual` for formula-level checks.
+- `tests/test_course_traces.py:122` and `:134` use `assertAlmostEqual(..., places=9)` for floating course metrics; integer fields in the same test use exact `assertEqual` (e.g. lines 119 and 131).
+- `tests/test_drift.py:98` and `:105` use `places=6`.
+- Other tests use the default `assertAlmostEqual` tolerance, for example `tests/test_ablation_tables.py:34-37`, `tests/test_reference_validation.py:33-35`, and `tests/test_metrics_output.py:62,89-91`; exact `assertEqual` remains in use for many numeric, count, and string checks (for example `tests/test_metrics_output.py:142` and `tests/test_main_pipeline.py:56,76`).
+
+These evidence levels are distinct:
+
+- **byte-for-byte comparison:** only the Python 3.13.18 local regeneration and the comparison objects above; it is not a committed repository test.
+- **numerical tolerance comparison:** the test-specific assertions above; passing them does not assert byte identity.
+- **CI test pass:** unit tests, reference validation, and compile checks on Python 3.11, 3.12, and 3.13; it does not regenerate or byte-compare CSVs.
+- **results audit pass:** structural, provenance, and recomputed aggregate checks; it is not a raw-event replay and does not assert byte-for-byte equality across Python versions.
 
 ### Provenance branch for the manifest code version
 
@@ -66,8 +84,11 @@ All 13 manifests record `code_version` as the historical commit `c362b7196126673
 The committed archive contains aggregate CSVs and manifests, while per-run `summary.csv`, `clients.csv`, `events/`, and generated inputs remain in ignored scratch output. Therefore this audit cannot read those absent files, recompute every numerical aggregate from raw events, or verify recorded input hashes against the original bytes. Reproduction through `python d_experiments/run_all.py` and comparison with the committed tables is the separate numerical check.
 
 `code_version` records a Git revision only when the generator captured it:
-main, ablation, and h-tuning do so through `run_suite()`, and the course
-runner has its own capture. The committed drift value is a manual
+current `run_suite()` does so for main, ablation, and h-tuning runs, and the
+course runner has its own capture. This describes current generator behavior,
+not the provenance of the committed historical h-tuning manifest: its c362
+`code_version` was written during the post-hoc provenance update, not captured
+by a fresh `run_suite()` run. The committed drift value is likewise a manual
 historical annotation, not a runtime capture. `source_sha256` verifies the
 content of the archived simulator source, not the Git commit used for a
 historical run; the audit does not compare `code_version` with a Git
