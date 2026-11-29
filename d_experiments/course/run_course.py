@@ -26,6 +26,7 @@ from __future__ import annotations
 import argparse
 import csv
 import hashlib
+import subprocess
 import sys
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -79,6 +80,17 @@ def sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def code_version() -> str | None:
+    """Git revision of the checkout that produced the results, when available."""
+    try:
+        return subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], stderr=subprocess.DEVNULL, text=True,
+            timeout=5, cwd=HERE,
+        ).strip()
+    except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
+        return None
+
+
 def course_source_sha256() -> str:
     digest = hashlib.sha256()
     for path in sorted(HERE.glob("*.py")):
@@ -124,17 +136,12 @@ def run_one(simulation, name: str, capacity_bytes: int, half_life: float) -> tup
     metrics = MetricsAccumulator(simulation.resources, capacity_bytes=capacity_bytes)
     metrics.consume_all(events)
     summary = metrics.summary
-    evictions = sum(len(event.evicted) for event in events)
-    oversized = sum(1 for event in events
-                    if simulation.resources[event.request.key].size_bytes > capacity_bytes)
-    utilization = sum(event.cache_used_bytes for event in events) / (
-        len(events) * capacity_bytes)
     row = {
         "requests": summary.requests, "hits": summary.hits, "misses": summary.misses,
         "request_hit_rate": summary.request_hit_rate, "byte_hit_rate": summary.byte_hit_rate,
         "average_response_ms": summary.average_response_ms, "origin_bytes": summary.origin_bytes,
-        "evictions": evictions, "oversized_requests": oversized,
-        "avg_cache_utilization": utilization,
+        "evictions": summary.evictions, "oversized_requests": summary.oversized_requests,
+        "avg_cache_utilization": summary.average_cache_utilization,
     }
     clients = [{"client_id": c.client_id, "requests": c.requests, "hits": c.hits,
                 "request_hit_rate": c.request_hit_rate,
@@ -215,6 +222,7 @@ def run_all(resources: Path, requests_dir: Path, output_dir: Path, half_life: fl
         "source_sha256": core_source_sha256(),
         "course_source_sha256": course_source_sha256(),
         "dependency_versions": dependency_versions(),
+        "code_version": code_version(),
         "command": "python d_experiments/course/run_course.py --output-dir <output-dir>",
     }
     write_manifest(output_dir / "manifest.json", manifest)

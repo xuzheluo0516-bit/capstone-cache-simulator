@@ -50,6 +50,33 @@ class MetricsAndOutputTests(unittest.TestCase):
         )
         self.events = engine.process_all(requests)
 
+    def test_evictions_oversized_requests_and_average_utilization(self) -> None:
+        # FIFO at 2000 bytes: small(1500) miss, small hit, medium(700) evicts small,
+        # oversized(3000) never stored, medium hit.
+        metrics = MetricsAccumulator(self.resources, capacity_bytes=2000)
+        metrics.consume_all(self.events)
+        summary = metrics.summary
+        self.assertEqual(summary.evictions, 1)
+        self.assertEqual(summary.oversized_requests, 1)
+        # bytes in use after each request: 1500, 1500, 700, 700, 700 -> 5100 / (5 * 2000)
+        self.assertAlmostEqual(summary.average_cache_utilization, 5100 / 10000)
+
+    def test_extended_metrics_are_undefined_without_a_capacity(self) -> None:
+        metrics = MetricsAccumulator(self.resources)
+        metrics.consume_all(self.events)
+        summary = metrics.summary
+        self.assertEqual(summary.evictions, 1)  # counted from the events themselves
+        self.assertIsNone(summary.oversized_requests)
+        self.assertIsNone(summary.average_cache_utilization)
+
+    def test_reset_clears_the_extended_counters(self) -> None:
+        metrics = MetricsAccumulator(self.resources, capacity_bytes=2000)
+        metrics.consume_all(self.events)
+        metrics.reset()
+        summary = metrics.summary
+        self.assertEqual((summary.evictions, summary.oversized_requests), (0, 0))
+        self.assertIsNone(summary.average_cache_utilization)
+
     def test_global_and_uneven_per_client_metrics(self) -> None:
         metrics = MetricsAccumulator(self.resources, capacity_bytes=2000)
         snapshots = metrics.consume_all(self.events)

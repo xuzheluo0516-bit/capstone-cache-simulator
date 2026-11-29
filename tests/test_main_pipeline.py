@@ -39,6 +39,21 @@ class AggregateTests(unittest.TestCase):
         self.assertAlmostEqual(line["average_response_ms_mean"], 20.0)
         self.assertAlmostEqual(line["average_response_ms_std"], 10.0)  # n - 1, not n
 
+    def test_std_uses_plain_multiplication_so_platforms_agree(self) -> None:
+        # Per-seed values of two cells of main_table.csv (repeated / CUSTOM). With ``** 2``
+        # the last digit of the result differed between Linux and Windows (the C library's
+        # pow() is not exact); with ``d * d`` it does not.
+        hit_rate_32 = [0.42986111111111114, 0.4263888888888889, 0.45694444444444443,
+                       0.3972222222222222, 0.42777777777777776]
+        response_512 = [10.213194444444444, 10.31875, 9.917361111111111,
+                        12.10138888888889, 11.675694444444444]
+        self.assertEqual(repr(stdev(hit_rate_32)), "0.02115720479682548")
+        self.assertEqual(repr(stdev(response_512)), "0.975345726532614")
+        for values in (hit_rate_32, response_512):
+            centre = sum(values) / len(values)
+            expected = math.sqrt(sum((v - centre) * (v - centre) for v in values) / 4)
+            self.assertEqual(stdev(values), expected)
+
     def test_single_seed_has_zero_std(self) -> None:
         self.assertEqual(stdev([5.0]), 0.0)
 
@@ -55,6 +70,9 @@ class JainTests(unittest.TestCase):
         self.assertAlmostEqual(jain([0.4, 0.4, 0.4]), 1.0)
         self.assertAlmostEqual(jain([1.0, 0.0, 0.0]), 1 / 3)
         self.assertAlmostEqual(jain([1, 2, 3]), 36 / (3 * 14))
+        values = [0.9, 0.8, 0.7, 0.6]
+        total = sum(values)
+        self.assertEqual(jain(values), total * total / (len(values) * sum(v * v for v in values)))
         self.assertTrue(math.isnan(jain([0.0, 0.0])))
         self.assertTrue(math.isnan(jain([])))
 
