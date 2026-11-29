@@ -454,14 +454,22 @@ Every `manifest.json` produced by `run_suite()` records at least:
 | `hit_latency_ms` | Hit latency used for every run |
 | `initial_state` | Empty cache, no warm-up |
 | `policies`, `policy_parameters` | Policies and constructor parameters (for example `CUSTOM.half_life`) |
-| `code_version` | Tested Git revision when available |
-| `source_sha256` | SHA-256 of the simulator source used for the run |
+| `code_version` | Git revision when the generator captures it; the committed drift value is a manual historical backfill (see `docs/results-audit.md`) |
+| `source_sha256` | SHA-256 of the archived `src/cache_simulator/` source files; a content identifier, not proof of a Git commit |
 | `experiment_source_sha256` | SHA-256 of the `d_experiments/` scripts used for the run |
 | `dependency_versions` | Python and package versions |
 | `planned_runs` | Number of conditions planned; written before the first run |
 | `completed_runs` | Number of conditions completed; written only when every planned run succeeds |
 | `runs` | Per-condition records |
 | `status` | `complete` when every run succeeded; absent from a failed manifest |
+
+The drift manifest is written directly by `run_drift.py`, not through
+`run_suite()`. Its generator does not record `code_version`; the committed
+drift value was manually backfilled as a historical annotation, not a
+runtime capture. The `h-tuning` manifest is produced through
+`run_suite()` and its `code_version` is captured automatically. The
+`course` manifest is produced by its own runner and audited separately;
+it is not part of the 12-manifest version-tuple check.
 
 A failed condition stops `run_suite()` before the final manifest write. The
 failed manifest therefore has no `completed_runs` and no `status`; the failing
