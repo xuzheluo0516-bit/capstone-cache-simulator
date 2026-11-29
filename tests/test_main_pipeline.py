@@ -39,16 +39,17 @@ class AggregateTests(unittest.TestCase):
         self.assertAlmostEqual(line["average_response_ms_mean"], 20.0)
         self.assertAlmostEqual(line["average_response_ms_std"], 10.0)  # n - 1, not n
 
-    def test_std_uses_plain_multiplication_so_platforms_agree(self) -> None:
-        # Per-seed values of two cells of main_table.csv (repeated / CUSTOM). With ``** 2``
-        # the last digit of the result differed between Linux and Windows (the C library's
-        # pow() is not exact); with ``d * d`` it does not.
+    def test_std_matches_sample_standard_deviation(self) -> None:
+        # Per-seed values of two cells of main_table.csv (repeated / CUSTOM). These
+        # checks verify the sample standard deviation calculation and use a floating-
+        # point tolerance so Python 3.11 and 3.12+ sum() behavior does not cause
+        # false failures. This does not guarantee bitwise equality across versions.
         hit_rate_32 = [0.42986111111111114, 0.4263888888888889, 0.45694444444444443,
                        0.3972222222222222, 0.42777777777777776]
         response_512 = [10.213194444444444, 10.31875, 9.917361111111111,
                         12.10138888888889, 11.675694444444444]
-        self.assertEqual(repr(stdev(hit_rate_32)), "0.02115720479682548")
-        self.assertEqual(repr(stdev(response_512)), "0.975345726532614")
+        self.assertAlmostEqual(stdev(hit_rate_32), 0.02115720479682548, places=15)
+        self.assertAlmostEqual(stdev(response_512), 0.975345726532614, places=15)
         for values in (hit_rate_32, response_512):
             centre = sum(values) / len(values)
             expected = math.sqrt(sum((v - centre) * (v - centre) for v in values) / 4)
