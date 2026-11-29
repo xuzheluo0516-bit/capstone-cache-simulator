@@ -394,7 +394,7 @@ include `RWCSF_H5`, `RWCSF_H20`, `RWCSF_H100`, `RWCSF_H500`, plus `FIFO`,
 | `seed` | Tuning seed `31415` |
 | `scores_ms` | Score for each candidate, keyed by candidate value |
 | `chosen_half_life` | Selected half-life; the committed run selected `20` |
-| `source_sha256` | SHA-256 of the simulator sources (`src/cache_simulator/*.py`), copied from the tuning run's manifest; the hash of the `d_experiments/` scripts is `experiment_source_sha256` in `manifest.json` |
+| `source_sha256` | SHA-256 of the simulator sources (`src/cache_simulator/*.py`), copied from the tuning run's manifest; the hash of the top-level `d_experiments/*.py` source-file content is `experiment_source_sha256` in `manifest.json`; this hash does not include subdirectories |
 
 The formal seeds are `20261111` through `20261115`; the tuning seed must not
 appear in formal runs.
@@ -456,7 +456,7 @@ Every `manifest.json` produced by `run_suite()` records at least:
 | `policies`, `policy_parameters` | Policies and constructor parameters (for example `CUSTOM.half_life`) |
 | `code_version` | Git revision when the generator captures it; the committed drift value is a manual historical backfill (see `docs/results-audit.md`) |
 | `source_sha256` | SHA-256 of the archived `src/cache_simulator/` source files; a content identifier, not proof of a Git commit |
-| `experiment_source_sha256` | SHA-256 of the `d_experiments/` scripts used for the run |
+| `experiment_source_sha256` | SHA-256 of the top-level `d_experiments/*.py` source-file content. It is a content identifier, not proof of the exact scripts used at runtime, and does not include subdirectories. |
 | `dependency_versions` | Python and package versions |
 | `planned_runs` | Number of conditions planned; written before the first run |
 | `completed_runs` | Number of conditions completed; written only when every planned run succeeds |

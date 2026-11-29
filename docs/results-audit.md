@@ -40,7 +40,9 @@ reference the same resource and request SHA-256 values.
 
 ## Regeneration after the core metrics change and cross-platform reproducibility
 
-Adding the evictions / oversized-requests / average-utilization metrics to `src/cache_simulator/metrics.py` and the `--mode summary` option to `cli.py` changed the core source hash, so all 13 manifests were regenerated from the pipeline (`python d_experiments/run_all.py` and `python d_experiments/course/run_course.py`). `source_sha256`, `experiment_source_sha256`, `code_version`, `dependency_versions` (Python 3.13.18, package 0.1.0) and the course manifest's `course_source_sha256` therefore differ from the earlier manifests.
+Adding the evictions / oversized-requests / average-utilization metrics to `src/cache_simulator/metrics.py` and the `--mode summary` option to `cli.py` changed the core source hash. During the provenance update, all 13 manifests were updated; the synthetic-stage and course pipeline entry points are `python d_experiments/run_all.py` and `python d_experiments/course/run_course.py`. The drift `code_version` was not written by `run_drift.py`; it was manually backfilled, so not every drift-manifest field came from the pipeline. The updated `source_sha256`, `experiment_source_sha256`, `code_version`, `dependency_versions` (Python 3.13.18, package 0.1.0) and the course manifest's `course_source_sha256` therefore differ from the earlier manifests.
+
+A saved local complete-pipeline run record (the `run_all.json` and companion regeneration log; not committed) includes the drift stage at 150 runs, and its generated `drift_runs.csv` and `drift_table.csv` are byte-identical to the committed drift CSVs. That saved run's generated drift manifest has no `code_version` and records `source_sha256 = 6cb92733c908c7c88525d394ed86953263daa0b20640a0c11bffc8fafb8ca328` and `experiment_source_sha256 = b004ddd3086751a7b5864351e73c2487f2d184e3d59647d32aa362abad5a9308`; it is not the same provenance set as the final c362 manifest. No corresponding run log or output directory for a final c362 drift run was found in the saved artifacts inspected. The evidence therefore establishes at least one completed 150-run drift execution; it does not establish that the final c362 manifest was directly produced by a specific verified c362 drift run.
 
 What was compared, and where:
 
@@ -68,9 +70,23 @@ directly reads that field for drift, so a regenerated drift manifest would
 fail the current audit. Adding automatic capture would also change
 `experiment_source_sha256`, because `run_drift.py` is part of
 `d_experiments/`; the 12-manifest global version-tuple check would need a
-separate historical/future provenance design. The committed history is
-therefore preserved as-is, and future drift reruns require that separate
-migration before they can be accepted.
+separate historical/future provenance design. Future drift reruns therefore
+require that separate migration before they can be accepted. This PR documents
+and accepts this limitation for the currently committed historical results; it
+does not fix the future generation path.
+
+The base-version drift manifest remains available in Git history at
+`e8d8018104a903ee5002ad8b884dbb5feb05f31f`. This PR changes four provenance
+fields in the current `data/results/drift/manifest.json`: `code_version`,
+`dependency_versions.python`, `experiment_source_sha256`, and
+`source_sha256`. The drift `drift_runs.csv` and `drift_table.csv` are
+byte-identical between base and head. Unchanged CSVs do not demonstrate that
+no drift rerun occurred: a saved full-pipeline run records the drift stage at
+150 runs, and its generated drift CSVs have the same SHA-256 as the committed
+files. The saved run's generated manifest lacks `code_version` and uses older
+source/experiment hashes; no corresponding final c362 run record was found.
+The exact run that produced the final c362 manifest is therefore not
+independently verified from the surviving logs.
 
 ## Archive convention for the final ZIP
 
