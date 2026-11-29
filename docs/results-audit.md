@@ -27,8 +27,9 @@ They share the same current tuple
 `986372a65580986f3aeac7b9d6667a46ba050119840b923a4167b4e57bb692fb`,
 `0df175ee398d081dd5c3e9eb784f773333a7a3f4a2444329bf0a322d662439bb`).
 The drift `code_version` is a manually backfilled historical annotation,
-not a value written by `run_drift.py`; the h-tuning value is captured
-automatically by `run_suite()`. The course manifest is audited separately
+not a value written by `run_drift.py`; the h-tuning manifest's historical
+`code_version` was likewise written during the post-hoc provenance update,
+not captured by a fresh `run_suite()` run. The course manifest is audited separately
 for its source, experiment, and course script hashes and tables; its
 `code_version` is not part of the 12-manifest equality check. All 13
 manifests record the same core `source_sha256`; that hash identifies the
@@ -51,6 +52,14 @@ What was compared, and where:
 - **Cross-platform (Windows) reruns by two team members** found two differences that were *not* caused by a change in the simulation: (1) two standard-deviation cells of `main/main_table.csv` (`repeated / CUSTOM`, 32 KiB `request_hit_rate_std` and 512 KiB `average_response_ms_std`) differed in the last digit, and (2) `h-tuning/summary.csv` contained backslashes in `events_file` on Windows. Both were traced to code, not to the simulation: (1) the standard deviation was computed with `(v - centre) ** 2`, and float `**` calls the platform's C `pow()`, which is not exact in the last bit and is inexact at *different* values on Linux and Windows (the per-seed inputs were verified identical on both systems; on Windows `d**2 != d*d` for one seed of the 32 KiB cell, on Linux for one seed of the 512 KiB cell). (2) the relative paths were written with `str(Path)`.
 - **Fix:** `common.stdev` and `analyze_fairness.jain` now use plain multiplication, and `experiments.py` writes relative paths with `as_posix()`. After the fix the only committed table that changed is `main_table.csv`, in one cell: `repeated / 512 KiB / CUSTOM / average_response_ms_std` changed from `0.9753457265326141` to `0.975345726532614` (the value obtained by exact arithmetic on the same per-seed inputs). The 32 KiB cell keeps its committed value. Means, hit rates, response times and every other cell are unchanged.
 - **Not claimed:** byte-identical output on every platform is only claimed for the operations verified above. The RW-CSF decay uses `2.0 ** x` with a fractional exponent, which also goes through the platform C library; no difference was observed in any reruns on Linux and on two Windows machines, but this is an observation, not a proof. Numerical equivalence and byte-level identity are different properties; the audit script checks structure, provenance and recomputed values exactly as before and has not been relaxed.
+
+### Python-version scope for byte-for-byte reproducibility
+
+Byte-for-byte equality of the committed CSV tables has been verified on Python 3.12 and newer; the current 3.13.18 reruns are within that scope. Python 3.12 changed the implementation of `sum()`, so a Python 3.11 rerun can produce last-digit differences even when the underlying simulation is otherwise identical. A separate Python 3.11 rerun observed 190 numeric cells with differences in the last digit, with a maximum relative difference of about 1.3e-12. These differences do not affect any experimental conclusion. Cross-version numerical tests therefore use a reasonable tolerance and do not require all floating-point results to be byte-identical across Python versions. Python 3.11 is not an unreliable experimental environment, and a test failure caused by byte-level comparison is not evidence that the experimental results are wrong. This section does not claim that all platforms or all Python versions have been verified.
+
+### Provenance branch for the manifest code version
+
+All 13 manifests record `code_version` as the historical commit `c362b71961266737d2e0a2fafe5e72cd14fa1b95`. That commit remains traceable through the retained branch `provenance/core-metrics-c362b71`. The branch exists solely to preserve the historical provenance commit's reachability; it is not a feature-development branch and must not be deleted. It does not remove or resolve the known limitations described below: the drift and h-tuning `code_version` values were still written manually after the fact, and the final c362 drift manifest's direct generation is still not independently verified from the surviving logs.
 
 ## What this does not establish
 
