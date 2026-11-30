@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 from collections.abc import Sequence
 from decimal import Decimal
 
 from .engine import RequestResult
-from .metrics import MetricsSnapshot
+from .metrics import MetricsSnapshot, MetricsSummary
 from .models import ResourceKey
 
 OUTPUT_FIELDS = (
@@ -102,3 +103,86 @@ def render_events(
             )
         )
     return output.getvalue()
+
+
+def summary_dict(
+    summary: MetricsSummary,
+    *,
+    policy: str,
+    capacity_bytes: int,
+    hit_latency_ms: float,
+) -> dict:
+    """Return the course's performance metrics as a plain, JSON-ready dict.
+
+    Ratios are fractions in [0, 1] (multiply by 100 for percentages); an
+    undefined ratio (no requests, or no capacity) is None.
+    """
+    return {
+        "policy": policy,
+        "capacity_bytes": capacity_bytes,
+        "hit_latency_ms": hit_latency_ms,
+        "requests": summary.requests,
+        "hits": summary.hits,
+        "misses": summary.misses,
+        "request_hit_rate": summary.request_hit_rate,
+        "byte_hit_rate": summary.byte_hit_rate,
+        "average_response_ms": summary.average_response_ms,
+        "origin_bytes": summary.origin_bytes,
+        "evictions": summary.evictions,
+        "oversized_requests": summary.oversized_requests,
+        "average_cache_utilization": summary.average_cache_utilization,
+        "per_client": [
+            {
+                "client_id": client.client_id,
+                "requests": client.requests,
+                "hits": client.hits,
+                "request_hit_rate": client.request_hit_rate,
+                "average_response_ms": client.average_response_ms,
+            }
+            for client in sorted(summary.per_client, key=lambda c: c.client_id)
+        ],
+    }
+
+
+def _pct(value: float | None) -> str:
+    return "n/a" if value is None else f"{value * 100:.2f}%"
+
+
+def render_summary(
+    summary: MetricsSummary,
+    *,
+    policy: str,
+    capacity_bytes: int,
+    hit_latency_ms: float,
+    fmt: str = "text",
+) -> str:
+    """Render the performance summary as human-readable text or JSON."""
+    data = summary_dict(
+        summary, policy=policy, capacity_bytes=capacity_bytes, hit_latency_ms=hit_latency_ms
+    )
+    if fmt == "json":
+        return json.dumps(data, indent=2) + "\n"
+    if fmt != "text":
+        raise ValueError(f"unknown summary format: {fmt!r}")
+    ms = data["average_response_ms"]
+    lines = [
+        f"Policy: {policy}    Capacity: {capacity_bytes} bytes    Hit latency: {hit_latency_ms:g} ms",
+        f"Requests: {data['requests']}    Hits: {data['hits']}    Misses: {data['misses']}",
+        f"Cache-hit ratio:        {_pct(data['request_hit_rate'])}",
+        f"Byte-hit ratio:         {_pct(data['byte_hit_rate'])}",
+        f"Average response time:  {'n/a' if ms is None else f'{ms:.2f} ms'}",
+        f"Origin-server traffic:  {data['origin_bytes']} bytes",
+        f"Cache evictions:        {data['evictions']}",
+        f"Oversized requests:     {data['oversized_requests']}",
+        f"Avg cache utilization:  {_pct(data['average_cache_utilization'])}",
+        "Per-client performance:",
+        f"  {'client':<14}{'requests':>9}{'hits':>7}{'hit ratio':>11}{'avg response':>14}",
+    ]
+    for client in data["per_client"]:
+        avg = client["average_response_ms"]
+        lines.append(
+            f"  {client['client_id']:<14}{client['requests']:>9}{client['hits']:>7}"
+            f"{_pct(client['request_hit_rate']):>11}"
+            f"{('n/a' if avg is None else f'{avg:.2f} ms'):>14}"
+        )
+    return "\n".join(lines) + "\n"

@@ -38,7 +38,8 @@ def jain(values: Sequence[float]) -> float:
     squares = sum(v * v for v in values)
     if not values or squares == 0:
         return math.nan
-    return sum(values) ** 2 / (len(values) * squares)
+    total = sum(values)  # total * total, not ** 2: see common.stdev
+    return total * total / (len(values) * squares)
 
 
 def fairness_tables(

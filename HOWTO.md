@@ -82,6 +82,8 @@ python -m cache_simulator \
 | `--capacity`    | 整数（字节） | 102400 | 缓存容量，非负                |
 | `--hit-latency` | 浮点（ms） | 5.0    | 命中延迟，非负                |
 | `--policy`      | 选项     | LRU    | `FIFO` / `LRU` / `LFU` / `GDSF` / `CUSTOM` |
+| `--mode`        | 选项     | events | `events`：逐请求事件表（与参考输出同格式，默认，不变）；`summary`：性能指标汇总 |
+| `--format`      | 选项     | text   | 仅用于 `--mode summary`：`text`（可读）或 `json` |
 
 
 
@@ -89,8 +91,29 @@ python -m cache_simulator \
 
 * 参数、文件或解析错误打印信息并以**非零退出码**结束。
 
+* `--mode summary` 输出课程要求的全部性能指标：请求命中率、字节命中率、平均响应时间、
+  源站流量、缓存淘汰次数、超大资源请求数、平均缓存利用率，以及每个客户端的命中率和平均响应时间。
+  这些指标由 `MetricsAccumulator` 计算，定义见 [docs/data_dictionary.md](docs/data_dictionary.md) 第 5 节。
+
 * CLI 把事件交给 `MetricsAccumulator` 累计一次，再将只读快照交给
   CSV 序列化器；输出模块不重复更新指标。
+
+### 4.0 在课程提供的三个 trace 上运行（标准容量 5 MiB = 5,242,880 字节）
+
+三个 trace 与同一份 `resources.csv` 都在 `data/reference/`：
+
+```
+python -m cache_simulator --resources data/reference/resources.csv \
+  --requests data/reference/requests_mixed.csv \
+  --capacity 5242880 --policy CUSTOM --mode summary
+```
+
+把 `requests_mixed.csv` 换成 `requests_sequential.csv` 或 `requests_repetitive.csv`，
+把 `--policy` 换成 `FIFO`、`LRU`、`LFU`、`GDSF`、`CUSTOM`，即可得到各策略的汇总；
+加 `--format json` 得到机器可读的结果。验证参考 trace 时容量为 102400（100 KiB）。
+全部 90 次课程实验（3 个负载 × 6 档容量 × 5 个策略）由
+`python d_experiments/course/run_course.py --output-dir data/experiments/course` 一次生成，
+结果表和图的说明见 [docs/course-trace-results.md](docs/course-trace-results.md)。
 
 ### 4.1 自定义策略用法
 
@@ -203,7 +226,7 @@ make experiments-small
 
 目录边界：
 
-- `data/results/` 是已提交的正式结果（27 个 tracked 文件：表、manifest、6 张图），不得被 `run_all.py` 覆盖；
+- `data/results/` 是已提交的正式结果（41 个 tracked 文件：表、13 份 manifest、12 张图，其中课程 trace 结果在 `data/results/course/`），不得被 `run_all.py` 覆盖；
 - `data/experiments/` 是可重建的 scratch 运行产物，已被 `.gitignore` 忽略，**不进入最终 ZIP**；
 - `data/reference/`、`data/generated/` 的 small 入库文件、`data/tuning/` 分别保留为输入材料。
 
@@ -238,10 +261,4 @@ Remove-Item Env:FIGURES_DIR -ErrorAction SilentlyContinue
 .\make.ps1 reference
 ```
 
-仓库文本文件以 LF 保存。Git for Windows 默认可能启用 `core.autocrlf=true`，checkout 时把 LF 改写为 CRLF，导致按字节比较生成 CSV 的测试失败。首次 clone 后建议在仓库根目录执行：
-
-```bash
-git config core.autocrlf false
-```
-
-然后重新 clone 或重新 checkout 工作区。详细复现记录见 [docs/reproduction-log.md](docs/reproduction-log.md)。
+仓库通过 `.gitattributes` 固定 `.py` 与 `.csv` 的 checkout 换行为 LF，并让 `data/reference/` 保留教授文件的原始 CRLF 字节。即使 Git for Windows 使用 `core.autocrlf=true`，也无需手动修改配置；旧 clone 重新 checkout 工作区即可。CSV 回归测试按解析后的字段比较，不再依赖换行表示。详细复现记录见 [docs/reproduction-log.md](docs/reproduction-log.md)。

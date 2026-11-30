@@ -170,7 +170,9 @@ def stdev(values: Sequence[float]) -> float:
     if len(values) < 2:
         return 0.0
     centre = mean(values)
-    return math.sqrt(sum((v - centre) ** 2 for v in values) / (len(values) - 1))
+    # Plain multiplication, not ``** 2``: float ``**`` calls the platform's C pow(), which
+    # can differ in the last bit between operating systems; ``*`` is exact IEEE arithmetic.
+    return math.sqrt(sum((v - centre) * (v - centre) for v in values) / (len(values) - 1))
 
 
 METRICS = ("average_response_ms", "request_hit_rate", "byte_hit_rate", "origin_bytes")

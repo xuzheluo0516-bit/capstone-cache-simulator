@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
@@ -36,6 +37,42 @@ class CommandLineTests(unittest.TestCase):
             self.assertEqual(code, 0, f"policy {name} failed: {err}")
             # One header row plus one row per reference request.
             self.assertEqual(len(out.strip().splitlines()), 16)
+
+    def test_events_remain_the_default_output(self) -> None:
+        _, default_out, _ = run_cli("--policy", "LRU")
+        _, explicit_out, _ = run_cli("--policy", "LRU", "--mode", "events")
+        self.assertEqual(default_out, explicit_out)
+        self.assertTrue(default_out.startswith("step,resource_id,client_id,result,"))
+
+    def test_summary_mode_prints_the_course_metrics_as_json(self) -> None:
+        code, out, err = run_cli(
+            "--policy", "LRU", "--capacity", "102400", "--mode", "summary", "--format", "json"
+        )
+        self.assertEqual(code, 0, err)
+        data = json.loads(out)
+        self.assertEqual((data["requests"], data["hits"], data["misses"]), (15, 3, 12))
+        self.assertEqual(data["hits"] + data["misses"], data["requests"])
+        for field in ("request_hit_rate", "byte_hit_rate", "average_response_ms", "origin_bytes",
+                      "evictions", "oversized_requests", "average_cache_utilization"):
+            self.assertIn(field, data)
+        self.assertEqual(sum(c["requests"] for c in data["per_client"]), 15)
+        # The events table and the summary describe the same run.
+        _, events, _ = run_cli("--policy", "LRU", "--capacity", "102400")
+        rows = list(csv.DictReader(io.StringIO(events)))
+        self.assertEqual(sum(r["result"] == "HIT" for r in rows), data["hits"])
+        self.assertEqual(sum(r["evicted"] != "-" for r in rows) > 0, data["evictions"] > 0)
+        self.assertEqual(
+            sum(len(r["evicted"].split(",")) for r in rows if r["evicted"] != "-"),
+            data["evictions"],
+        )
+
+    def test_summary_mode_text_lists_every_required_metric(self) -> None:
+        code, out, err = run_cli("--mode", "summary")
+        self.assertEqual(code, 0, err)
+        for label in ("Cache-hit ratio", "Byte-hit ratio", "Average response time",
+                      "Origin-server traffic", "Cache evictions", "Oversized requests",
+                      "Avg cache utilization", "Per-client performance"):
+            self.assertIn(label, out)
 
     def test_default_arguments_run_successfully(self) -> None:
         code, out, err = run_cli()
