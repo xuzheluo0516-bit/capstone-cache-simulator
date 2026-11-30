@@ -1,45 +1,104 @@
 # Shared Web Cache Simulator: Design and Experimental Evaluation
 
-**F26 Introduction to Computer Science capstone | Five-person team | 27 November 2026**
+## 1. System Design and Validation
 
-## 1. System and policy
+The simulator has four core components.
 
-We built an offline simulator of a shared web cache serving multiple clients. It reads a resource catalogue (URL key, byte size, origin latency) and a time-ordered request trace, then emits per-request cache events and global and per-client statistics. The parser identifies a resource by `(scheme, host, path)` and validates CSV fields; equal-timestamp requests retain input order. The shared engine owns byte-capacity accounting, repeated eviction until an incoming object fits, and bypass of objects larger than total capacity. Every comparison starts with an empty cache. FIFO evicts the earliest insertion, LRU the least recently accessed object, and LFU the least frequently accessed resident object with recency tie-breaking. GDSF is a size-aware aging baseline.
+| Component | Responsibility |
+| --- | --- |
+| Resource metadata | Provides resource attributes, including object size and origin latency. |
+| Cache engine | Manages shared cached contents and total capacity. |
+| Replacement policy | Maintains policy-specific access information and selects objects for eviction. |
+| Metric accumulators | Aggregates global and per-client metrics from each event once. |
 
-Our custom policy, RW-CSF (`CUSTOM`), seeks to reduce **mean response time**. For resident object `i` at request step `n`, its retention score is `P_i(n) = F_i(n) * max(origin_latency_i - 5 ms, 0) / size_i`. `F_i` is an exponentially decayed access count: an observation's weight halves every `H` requests. The lowest score is evicted; ties use recency and then resource key. A zero-byte object cannot release space and is handled specially. The strategy records one frequency/last-step entry per resident object; the engine remains responsible for residency. RW-CSF always admits a fitting object, so a large insertion can still displace small objects before the strategy later evicts it. The policy does not use client identity and thus does not optimize fairness directly. [Design](custom-policy-design.md)
+Runs start empty and process requests in timestamp order. Hits take 5 ms; misses use the origin latency specified in resource metadata. Expiration is not modeled; all requests are cacheable GETs; objects larger than total capacity are not admitted.
 
-We validated FIFO, LRU, and LFU against all ten columns of the instructor's 15-request reference trace at 102,400 B capacity and 5 ms hit latency. The observed hit counts were 3, 3, and 4; average response times were 95.33, 92.33, and 84.33 ms. This checks implementation semantics, not the ranking on larger workloads. [Reference outputs](../data/reference/) [Validation](report-standard-policies.md)
+FIFO evicts the earliest-inserted object regardless of subsequent hits. LRU evicts the least recently accessed object. LFU starts counters at 1, increments on hits, resets after eviction/reinsertion, and breaks ties by least recent access. GDSF is an additional comparison baseline, not a course-required standard policy.
 
-## 2. Experimental method
+Validation uses two checks. The instructor reference uses 100 KiB and 5 ms; FIFO/LRU/LFU match all ten output columns, with 3/3/4 hits and 95.33/92.33/84.33 ms averages; expected outputs cover only these policies. An independent simulator checks all five policies across 90 course-trace runs. The results audit checks table completeness, shared inputs, input hashes, and recomputed aggregates. It does not constitute a full raw-event replay of all formal results.
 
-The formal comparison uses five policies, three seeded synthetic workloads, five capacities (32, 128, 256, 512, 1,024 KiB), and five independent seeds (`20261111`–`20261115`): **375 main runs**. Each trace has 1,440 requests. `repeated` concentrates requests on a small hot set; `sequential` mostly visits new objects from a pool of at least 60, with 12.5% revisits; `mixed` combines browser, media, and random clients. Its 384 KiB object enters a 512 KiB cache and creates real eviction pressure; its 44 MiB video is deliberately too large to cache and occurs in a fixed prefix and about once per 100 later requests. Within each workload/seed condition, every policy reads the same resource and request CSV. All requests count, with no warm-up, and cache-hit latency is fixed at 5 ms. [Workload design](experiments.md)
+All six hand-calculated traces matched the CLI. Our independent script replayed raw events from 15 course runs (three traces, five policies, 5 MiB) with zero discrepancies. Synthetic replay also passed for 29 metric cells, 25 fairness cells, and 75 client rows. The script does not reimplement eviction selection; remaining synthetic metric cells and other formal results were not independently replayed in this audit.
 
-We selected RW-CSF's half-life before formal evaluation using only tuning seed `31415` and candidates `H = 5, 20, 100, 500`. The pre-set response-time rule selected `H = 20`; no formal seed was used for tuning. The candidate scores spanned only 87.98–88.35 ms (about 0.4% of the best score), so the data do not show strong sensitivity to `H` over these four values. For each seed and condition, we calculated request hit rate (`hits / requests`), byte hit rate (`hit bytes / requested bytes`), mean response time (request-weighted), origin traffic (sum of missed resource bytes), and per-client values. The tables report means and sample standard deviations across five seed-level measurements, rather than pooling requests across seeds. The 102,400 B reference capacity is a separate mandatory test, not a formal grid point. [Metric definitions](report-input-metrics.md)
+## 2. Custom Policy: RW-CSF
 
-## 3. Main results and trade-offs
+Motivation. FIFO ignores reuse, LRU ignores size and retrieval cost, and LFU never forgets old popularity. RW-CSF (Recency-Weighted Cost-Size-Frequency) targets mean response time: it keeps the objects that save the most time per cached byte.
 
-**The best strategy depends on workload, capacity, and metric.** At 128 KiB on `repeated`, RW-CSF had the lowest mean response time (19.65 ms), ahead of GDSF (19.74), LFU (19.75), LRU (21.12), and FIFO (22.90). At 256 and 512 KiB, GDSF led response time (13.12 and 10.58 ms), ahead of RW-CSF (13.45 and 10.85 ms). At 1,024 KiB all five policies converged to 5.89 ms because the active cacheable set fits. These differences are means over five seeds; we did not conduct a significance test. [Main table](../data/results/main/main_table.csv)
+Score. For a resident object i at request step n, P_i(n) = F_i(n) · ΔT_i / s_i. F_i(n) = Σ_j 2^(−(n − n_j)/H) sums over the accesses j of i since it was last inserted into the cache (a re-inserted object starts again at one access), so an access loses half its weight every H requests. ΔT_i = max(ℓ_i − 5 ms, 0) is the time a hit saves, where ℓ_i is the origin latency, and s_i is the size in bytes. The lowest score is evicted; ties go to the least recently accessed object.
 
-For `sequential`, low reuse makes all policies miss most requests. At 1,024 KiB RW-CSF had the lowest mean response time (157.79 ms) and a 1.19% request hit rate, but the differences were small in absolute terms: FIFO was 159.07 ms with a 0.53% hit rate. LFU, not RW-CSF, had the lowest origin traffic (132.38 versus 132.55 MiB). This is one case where improving response time does not also minimize network traffic.
+Implementation. The policy keeps one entry per resident object (decayed frequency and last access step) and updates it incrementally on each hit; the engine owns capacity accounting and the eviction loop. GDSF uses the same value-per-byte idea, but with a cumulative count and a global inflation value L that ages entries instead of decaying frequency.
 
-The clearest trade-off appears in `mixed` at 512 KiB. GDSF had the lowest observed mean response time (73.28 ms), with RW-CSF close behind (73.97); LFU took 75.33 ms. The GDSF–RW-CSF gap is under 1%, smaller than their across-seed standard deviations (1.37 and 1.60 ms), so it is not evidence of a reliable winner. More generally, differences under about 2% here are within seed variation. GDSF and RW-CSF had request hit rates of 64.29% and 64.24%, far above LFU's 45.58%, yet LFU had the lowest origin traffic: 708.99 MiB versus 751.55 MiB for GDSF and 755.75 MiB for RW-CSF. LFU also had the highest byte hit rate (15.41%). Thus a higher request hit rate does **not** guarantee less origin traffic, and the minimum observed mean latency does **not** imply minimum traffic. The recurring oversized video dominates byte totals and must be considered when reading these values. At 1,024 KiB the five strategies again converge in this workload. [Main table](../data/results/main/main_table.csv) [Mixed event evidence](mixed-workload-competition.md)
+Parameter and limits. H = 20 requests was chosen from {5, 20, 100, 500} by a pre-set response-time rule on synthetic tuning traces (seed 31415), before the course traces were used, and was not re-tuned. RW-CSF always admits an object that fits, so one large insertion can displace several small objects, and it does not use client identity, so it has no fairness objective.
 
-## 4. Client effects, ablation, and supplementary drift test
+## 3. Workloads and Methodology
 
-At 512 KiB in `mixed`, RW-CSF improves the browser client's mean latency from 36.43 ms under LRU to 7.54 ms, and the random client's from 81.56 to 65.31 ms. The media client worsens from 127.06 to 148.37 ms. GDSF shows a similar pattern; LFU serves media faster (109.57 ms) but sacrifices request hits for the small-object clients. Global improvement can therefore shift delay onto one client. We report per-client response time and hit rate alongside Jain's index rather than treating a single aggregate as sufficient evidence of fairness. [Per-client table](../data/results/main/per_client.csv) [Fairness table](../data/results/main/fairness.csv)
+We evaluated three instructor-provided request traces against the same 21-resource catalogue. Each trace contains six clients. Table 1 reports requested bytes, including repeated transfers. “Requests > 5 MiB” counts requests whose objects exceed the standard cache capacity; this count changes with capacity.
 
-The fixed-`H` ablation replaces latency benefit, removes size normalization, or removes decay. Removing size increased response time by 2.75% on `repeated` and 1.45% on `mixed` relative to full RW-CSF, averaged over the capacity grid; removing latency benefit increased it by only 0.21% and 0.26%. Removing decay slightly *improved* the stationary main workloads (0.60% on `repeated`, 0.16% on `sequential`, and 0.01% on `mixed`), so those results alone do not support a claim that decay helps. [Ablation table](../data/results/ablation/ablation_table.csv)
+**Table 1. Course trace characteristics.**
 
-A supplementary hotspot-drift experiment rotates the hot group every 480 requests. It was **designed after seeing the main results**; its predictions were fixed before running this supplementary test. At 256 KiB, RW-CSF averaged 21.98 ms versus 43.14 for LFU and 42.05 for its no-decay variant: 49% and 48% faster, respectively. Thus the P1 and P3 effect-size thresholds held at 256 KiB. At 512 KiB, RW-CSF also beat LFU and no-decay, but was only about 4% faster than LRU (9.69 versus 10.10 ms), weakening a broad claim that decay alone explains its advantage. At 128 KiB it did not beat LFU (61.22 versus 61.17 ms) and tied no-decay (61.22 ms), so P1/P3 do not hold across the entire 128–512 KiB range if read as requiring improvement at every capacity. P2 failed in the opposite direction from a loss: RW-CSF **beat** GDSF by about 41% at 256 KiB and 38% at 512 KiB, exceeding the stipulated within-3% difference. We report the pre-run predictions and all three capacities without treating this post-main experiment as a confirmatory main result. [Drift protocol](../d_experiments/DRIFT_PREREGISTRATION.md) [Drift table](../data/results/drift/drift_table.csv)
+| Trace | Requests | Distinct resources | Clients | Requested data (GiB) | Requests > 5 MiB |
+|---|---:|---:|---:|---:|---:|
+| Sequential | 3,000 | 21 | 6 | 14.75 | 288 |
+| Repetitive | 3,000 | 21 | 6 | 4.08 | 50 |
+| Mixed | 3,000 | 21 | 6 | 13.07 | 234 |
 
-## 5. Limits, reproducibility, and conclusion
+The five most requested resources (host/path; requests) are:
 
-The workloads are synthetic and the cache model omits expiry and HTTP Cache-Control. The 44 MiB video always bypasses the cache and strongly affects byte hit rate and origin traffic; the nearly all-new sequential trace offers little opportunity for any policy. RW-CSF assumes the strategy's 5 ms latency matches the engine and cannot reject a cacheable admission. Tuning compared only four `H` values on one synthetic seed; their scores varied by about 0.4%, so `H = 20` should not be interpreted as a broadly optimal constant. Fairness is measured after the fact rather than encoded in the policy.
+- **Sequential:** `learn.university.edu/static/main.css` (148); `pypi.org/project/requests/` (148); `video.university.edu/media/networking-demo-720p.mp4` (148); `cdn.university.edu/images/campus-banner.webp` (147); `learn.university.edu/api/course/ics/announcements` (147).
+- **Repetitive:** `learn.university.edu/courses/ics/lecture08.pdf` (680); `learn.university.edu/static/logo.svg` (666); `learn.university.edu/static/app.js` (630); `learn.university.edu/courses/ics/index.html` (629); `library.university.edu/articles/cache-replacement.pdf` (34).
+- **Mixed:** `developer.mozilla.org/static/assets/main.css` (188); `learn.university.edu/static/main.css` (187); `learn.university.edu/static/app.js` (185); `video.university.edu/media/intro-to-os-720p.mp4` (173); `library.university.edu/articles/cache-replacement.pdf` (170).
 
-The reproducible entry point is `python d_experiments/run_all.py` from the repository root. It runs tuning, main comparison, fairness analysis, ablation, drift, and plotting into ignored `data/experiments/run_all/`; committed tables, manifests, and six figures remain under `data/results/`. Each manifest records seeds, capacities, policy parameters, code/source hashes, dependency versions, input hashes, planned/completed counts, and run status. Raw per-run event files are regenerable but not all committed. [HOWTO](../HOWTO.md)
+![Figure 1. Requests per resource in each course trace.](../data/results/figures/course_workload_distribution.png)
 
-**Best by metric:** GDSF had the lowest observed mean latency on mixed traffic at 512 KiB, while LFU had the lowest origin traffic and highest byte hit rate there; the sub-1% latency gap between GDSF and RW-CSF is within seed variation.
+Sequential is nearly uniform: each resource receives 136–148 requests. Repetitive concentrates 2,605 requests (86.8%) on four resources. Mixed has one group of 16 resources requested 150–188 times each and another five requested 59–79 times each. Our **expectation**, recorded after an exploratory trial rather than as a strict advance prediction, was that size-aware policies would benefit mixed traffic, while repetitive traffic would improve sharply when its popular large object became cacheable.
 
-**Ranking changes:** RW-CSF led latency on repeated traffic at 128 KiB, but GDSF led at 256 and 512 KiB; the policies converged at 1,024 KiB when the cacheable working set fit.
+We compared FIFO, LRU, LFU, GDSF (an additional comparison baseline), and RW-CSF. Three required experiments compared policies at 5 MiB, varied capacity across 100 KiB, 500 KiB, 1 MiB, 2 MiB, 5 MiB, and 10 MiB, and examined clients in mixed traffic at 5 MiB: 90 runs total. We report request and byte hit rates, mean response time, origin traffic, and client outcomes. Evictions count removed resident objects; oversized requests count accesses to objects larger than capacity; mean cache utilization averages occupied bytes divided by capacity after each request.
 
-**Trade-offs and conclusion:** RW-CSF can reduce latency by preserving small, frequently used objects, but its gain can slow the media client and need not reduce origin traffic. There is no defensible single overall winner across objectives and access patterns.
+
+
+## 4. Results
+
+Experiment 1: policy comparison at 5 MiB. Table 2 gives the average response time. GDSF is fastest on all three traces. RW-CSF is second, 2.9% (sequential), 4.5% (repetitive) and 3.0% (mixed) slower than GDSF, and faster than LFU by 11.8%, 4.3% and 6.1%. GDSF also has the highest request hit ratio (85.0%, 96.0%, 85.8%) and the fewest evictions (143, 53, 174, against 262, 89, 269 for RW-CSF). On the sequential trace, where popularity is almost uniform (136–148 requests per resource), FIFO and LRU evict 1,324 and 1,251 objects, GDSF only 143; size-aware scoring probably helps because it protects small, frequently requested objects from displacement by large ones.
+
+The best policy depends on the metric. On the mixed trace a higher hit ratio did not lower network traffic. GDSF has the highest hit ratio (85.8%) but a lower byte hit ratio (4.95%) than FIFO (5.19%), and its origin traffic is 12,726 MiB against 12,693 MiB for FIFO, a 0.26% spread. The 234 requests for videos larger than 5 MiB can never be cached and alone account for 12,426 MiB, 97.6–97.9% of origin traffic under every policy.
+
+Table 2. Average response time (ms) at 5 MiB; lowest per trace in bold. RW-CSF is the custom policy; GDSF is an additional baseline.
+
+| Trace | FIFO | LRU | LFU | GDSF | RW-CSF |
+|---|---|---|---|---|---|
+| Sequential | 260.10 | 254.39 | 223.16 | **191.28** | 196.77 |
+| Repetitive | 47.40 | 44.91 | 43.35 | **39.72** | 41.50 |
+| Mixed | 191.44 | 193.18 | 184.69 | **168.35** | 173.40 |
+
+Experiment 2: cache capacity. Figure 2 shows response time and request hit ratio from 100 KiB to 10 MiB. The five policies are within 0.7–2.8% of each other at 100 KiB (slowest minus fastest, as a share of the slowest), separate between 500 KiB and 2 MiB (2.1–10.6%) and differ most at 5 MiB (12.9–26.5%). GDSF has the lowest response time in 13 of the 15 trace–capacity cells below 10 MiB; RW-CSF is lowest in the other two (repetitive at 100 KiB, mixed at 1 MiB), each by less than 0.1 ms, which is not a meaningful win.
+
+On the repetitive trace the response time falls from 170.7–174.3 ms at 2 MiB to 39.7–47.4 ms at 5 MiB. Its most requested resource, lecture08.pdf (680 of 3,000 requests), is 2.16 MiB, so it does not fit in a 2 MiB cache but fits in 5 MiB, which probably explains the jump. At 10 MiB no eviction is needed, and all five policies give identical results (166.33, 34.18 and 141.27 ms for sequential, repetitive and mixed).
+
+![Figure 2(a). Average response time versus cache capacity.](../data/results/figures/course_response_time_vs_capacity.png)
+
+![Figure 2(b). Request hit ratio versus cache capacity.](../data/results/figures/course_hit_rate_vs_capacity.png)
+
+Figure 2. (a) Average response time and (b) request hit ratio versus cache capacity (log scale), one panel per course trace.
+
+### Experiment 3: Per-client effects
+
+At 5 MiB on the mixed trace, Jain's index of client request-hit rates ranges from 0.977 (LFU) to 0.994 (GDSF); RW-CSF scores 0.991. The slowest client is student-04 under every policy. Its mean response time is 310.5 ms with RW-CSF, compared with 331.5 ms for FIFO, 335.0 ms for LRU, 344.5 ms for LFU, and 303.4 ms for GDSF. Across all six clients, RW-CSF is faster than FIFO and LRU; it is faster than LFU for four clients but slower for student-01 and student-02. GDSF is faster than RW-CSF for every client. Thus the custom policy's aggregate improvement over the required baselines does not imply the same improvement relative to every comparator or for every client.
+
+![Figure 3. Per-client outcomes on mixed traffic at 5 MiB.](../data/results/figures/course_per_client_mixed_5MiB.png)
+
+Supplementary synthetic-workload, ablation, and hotspot-drift experiments probe RW-CSF's size, latency, and frequency terms and its recency mechanism. They help explain why the policy can behave differently when popularity shifts. These analyses are separate from the instructor-provided traces and do not replace or overturn the course-trace comparisons.
+
+
+
+## 5. Discussion and Conclusion
+
+**Best by metric:** At 5 MiB, GDSF has the lowest mean response time and highest request hit rate on all three traces; it is an additional comparison baseline. RW-CSF ranks second on latency, while byte-oriented rankings differ.
+
+**Workload effects:** Uniform sequential demand limits frequency's value; repetitive demand rewards retaining popular objects; mixed demand combines popularity groups. Oversized videos constrain byte hit rates and dominate origin traffic.
+
+**Capacity effects:** Differences matter before the cacheable working set fits. At 10 MiB all policies converge.
+
+**Client effects:** In mixed traffic, RW-CSF beats FIFO and LRU for every client, LFU for four, and GDSF for none. Aggregate gains are not universal client gains.
+
+**Custom-policy trade-off:** RW-CSF beats the required baselines at 5 MiB but loses to GDSF on all traces. It needs frequency state and a half-life parameter. H=20 came from independent synthetic data; post-result analysis suggests it is suboptimal here, but formal results retain H=20.
+
+This simulator is not a live proxy and cannot reject admission. The fixed traces provide no variance estimate. No policy wins across every workload and metric.
