@@ -99,6 +99,6 @@ Supplementary synthetic-workload, ablation, and hotspot-drift experiments probe 
 
 **Client effects:** In mixed traffic, RW-CSF beats FIFO and LRU for every client, LFU for four, and GDSF for none. Aggregate gains are not universal client gains.
 
-**Custom-policy trade-off:** RW-CSF beats the required baselines at 5 MiB but loses to GDSF on all traces. It needs frequency state and a half-life parameter. H=20 came from independent synthetic data; post-result analysis suggests it is suboptimal here, but formal results retain H=20.
+**Custom-policy trade-off:** On mean response time at 5 MiB, RW-CSF beats the required baselines but loses to GDSF on all traces. It needs frequency state and a half-life parameter. H=20 came from independent synthetic data; post-result analysis suggests it is suboptimal here, but formal results retain H=20.
 
 This simulator is not a live proxy and cannot reject admission. The fixed traces provide no variance estimate. No policy wins across every workload and metric.
