@@ -114,6 +114,6 @@ B_GENERATED_EXIT: 0
 | All mixed metric cells | PASS | 25 mixed cells included in the 29 unique replayed metric cells |
 | Fairness per-seed numerical replay | PASS | 25 fairness cells and 75 per-client rows compared to committed tables; execution log below |
 | Overall B3/B4 scoped numerical verification | PASS | independent execution and zero reported mismatches |
-| Final PR human sign-off | UNVERIFIED | no formal GitHub approval or merge claimed; PR #41 stays Draft |
+| Final PR human sign-off | PASS (D approval to merge) | D (Kaili Wang) approved inclusion and merge on 2026-12-01, conditional on this sign-off update ([approval comment](https://github.com/xuzheluo0516-bit/capstone-cache-simulator/pull/41#issuecomment-7306307531)); no additional independent verification claimed |
 
 Sources: [main results](../data/results/main/), [fairness code](../d_experiments/analyze_fairness.py), [data dictionary](data_dictionary.md), [#33](https://github.com/xuzheluo0516-bit/capstone-cache-simulator/issues/33), [#15](https://github.com/xuzheluo0516-bit/capstone-cache-simulator/issues/15).
