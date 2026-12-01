@@ -31,6 +31,8 @@ python -m pip install -e .
 python -m pip install -e ".[dev,plot]"      # same as: python -m pip install -r requirements.txt
 ```
 
+Check that the environment is really in use: `python -c "import sys; print(sys.executable)"` should print a path inside `.venv`. If it does not (for example because a shell alias or the Windows "App execution aliases" make `python` point elsewhere), run the commands through the environment's own interpreter, such as `.venv\Scripts\python.exe -m pip install -e ".[dev,plot]"` on Windows or `.venv/bin/python -m pip install -e ".[dev,plot]"` on Linux and macOS, and use that interpreter for the other commands as well.
+
 The install also creates two console commands, `cache-sim` and `cache-sim-validate-reference`, which are equivalent to `python -m cache_simulator` and `python -m cache_simulator.reference_validation`.
 
 Without installing, the simulator can be run straight from the source tree by setting `PYTHONPATH=src` (Linux/macOS: `PYTHONPATH=src python -m cache_simulator ...`; PowerShell: `$env:PYTHONPATH = "src"`).
