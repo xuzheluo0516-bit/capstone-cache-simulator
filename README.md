@@ -102,7 +102,7 @@ Average response time at the standard 5 MiB capacity (ms, lower is better):
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Sequential | 260.10 | 254.39 | 223.16 | **191.28** | 196.77 |
 | Repetitive | 47.40 | 44.91 | 43.35 | **39.72** | 41.50 |
-| Mixed | 191.44 | 193.18 | 184.69 | **168.35** | 173.40 |
+| Mixed | 191.44 | 193.18 | 184.70 | **168.35** | 173.40 |
 
 GDSF has the lowest average response time on all three traces and RW-CSF is second, 2.9%, 4.5% and 3.0% slower than GDSF. RW-CSF beats FIFO, LRU and LFU here, but it does not beat the GDSF baseline. Results are deterministic traces without significance tests.
 
