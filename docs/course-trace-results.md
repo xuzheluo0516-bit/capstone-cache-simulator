@@ -7,6 +7,7 @@
 
 ## 1. 设置
 课程提供三个 trace(sequential、repetitive、mixed,各 3000 个请求)和同一个 `resources.csv`(21 个资源)。
+GDSF 是额外比较基线,不是课程要求的标准策略。
 我们在这三个 trace 上运行 FIFO、LRU、LFU、GDSF、RW-CSF,六档容量:100 KiB、500 KiB、1 MiB、2 MiB、
 **5 MiB(课程标准容量)**、10 MiB,共 90 次运行。trace 是固定文件,结果完全确定,没有种子和标准差,
 也没有做显著性检验,所以差距小于约 1% 的不当作有区别。
