@@ -1,5 +1,7 @@
 # Shared Web Cache Simulator: Design and Experimental Evaluation
 
+**Abstract.** We built a trace-driven shared HTTP cache simulator and compared FIFO, LRU, LFU, the additional GreedyDual-Size-Frequency (GDSF) baseline, and our custom Recency-Weighted Cost-Size-Frequency (RW-CSF) policy. Three course traces at six cache capacities yielded 90 runs. At the standard 5 MiB capacity and fixed H = 20, GDSF had the lowest average response time on all three traces; RW-CSF ranked second, 2.9–4.5% slower than GDSF. At 10 MiB, no evictions occurred and all five policies gave identical results.
+
 ## 1. System Design and Validation
 
 The simulator has four core components.
@@ -21,13 +23,13 @@ Six hand-calculated traces matched the command-line output. An independent event
 
 ## 2. Custom Policy: RW-CSF
 
-Motivation. FIFO ignores reuse, LRU ignores size and retrieval cost, and LFU never forgets old popularity. RW-CSF (Recency-Weighted Cost-Size-Frequency) targets average response time: it keeps the objects that save the most time per cached byte.
+**Motivation.** FIFO ignores reuse, LRU ignores size and retrieval cost, and LFU never forgets old popularity. RW-CSF (Recency-Weighted Cost-Size-Frequency) targets average response time: it keeps the objects that save the most time per cached byte.
 
-Score. For a resident object i at request step n, P_i(n) = F_i(n) · ΔT_i / s_i. F_i(n) = Σ_j 2^(−(n − n_j)/H) sums over the accesses j of i since it was last inserted into the cache (a re-inserted object restarts with a single access), so an access loses half its weight every H requests. ΔT_i = max(ℓ_i − 5 ms, 0) is the time a hit saves, where ℓ_i is the origin latency, and s_i is the size in bytes. The lowest score is evicted; ties use least recent access, then `ResourceKey`.
+**Score.** For a resident object i at request step n, Pᵢ(n) = Fᵢ(n) · ΔTᵢ / sᵢ. Fᵢ(n) = Σⱼ 2^(−(n − nⱼ)/H) sums over the accesses j of i since it was last inserted into the cache (a re-inserted object restarts with a single access), so an access loses half its weight every H requests. ΔTᵢ = max(ℓᵢ − 5 ms, 0) is the time a hit saves, where ℓᵢ is the origin latency, and sᵢ is the size in bytes. The lowest score is evicted; ties use least recent access, then `ResourceKey`.
 
-Implementation. Dictionaries keyed by `ResourceKey` store decayed frequency (float), last access step (int), and gain/size metadata (float, int). A hit updates frequency and step in average O(1) time; victim selection scans the resident keys for the minimum score in O(n) time per eviction (at most 21 catalogue objects here). State grows linearly with tracked objects. The engine owns capacity accounting and the eviction loop. GDSF uses the same value-per-byte idea, but with a cumulative count and a global inflation value L that ages entries instead of decaying frequency.
+**Implementation.** Dictionaries keyed by `ResourceKey` store decayed frequency (float), last access step (int), and gain/size metadata (float, int). A hit updates frequency and step in average O(1) time; victim selection scans the resident keys for the minimum score in O(n) time per eviction (at most 21 catalogue objects here). State grows linearly with tracked objects. The engine owns capacity accounting and the eviction loop. GDSF uses the same value-per-byte idea, but with a cumulative count and a global inflation value L that ages entries instead of decaying frequency.
 
-Parameter and limits. H = 20 requests was chosen from {5, 20, 100, 500} by a pre-set response-time rule on synthetic tuning traces (seed 31415), before the course traces were used, and was not re-tuned. RW-CSF always admits an object that fits, so one large insertion can displace several small objects, and it does not use client identity, so it has no fairness objective.
+**Parameter and limits.** H = 20 requests was chosen from {5, 20, 100, 500} by a pre-set response-time rule on synthetic tuning traces (seed 31415), before the course traces were used, and was not re-tuned. RW-CSF always admits an object that fits, so one large insertion can displace several small objects, and it does not use client identity, so it has no fairness objective.
 
 ## 3. Workloads and Methodology
 
@@ -91,7 +93,7 @@ At 5 MiB on the mixed trace (Figure 4), Jain's index of client request-hit rates
 
 ![Figure 4. Per-client outcomes on mixed traffic at 5 MiB.](../data/results/figures/course_per_client_mixed_5MiB.png)
 
-Supplementary synthetic-workload, ablation, and hotspot-drift experiments probe RW-CSF's size, latency, and frequency terms and its recency mechanism. They help explain why the policy can behave differently when popularity shifts. These analyses are separate from the instructor-provided traces and do not replace or overturn the course-trace comparisons.
+On the synthetic workloads (five seeds, H fixed at 20), removing the size term slows average response time by 0.26% (sequential), 1.45% (mixed) and 2.76% (repeated) relative to full RW-CSF; removing the latency term changes it by 0.03%, 0.26% and 0.21%; removing the decay changes it by −0.16%, −0.01% and −0.60%, i.e. it does not help on these workloads. These effects are small and come from synthetic data, so they are not used for any course-trace conclusion. Supplementary hotspot-drift experiments probe recency separately.
 
 
 
