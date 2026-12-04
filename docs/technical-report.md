@@ -83,9 +83,9 @@ Figure 3 shows average response time and request hit rate from 100 KiB to 10 MiB
 
 On the repetitive trace, the average response time falls from 170.7–174.3 ms at 2 MiB to 39.7–47.4 ms at 5 MiB. Its most requested resource, lecture08.pdf (680 of 3,000 requests), is 2.16 MiB, so it does not fit in a 2 MiB cache but fits in 5 MiB, which probably explains the jump. At 10 MiB, no eviction is needed, and all five policies give identical results (166.33, 34.18 and 141.27 ms for sequential, repetitive and mixed).
 
-![Figure 3(a). Average response time versus cache capacity.](../data/results/figures/course_response_time_vs_capacity.png)
+![](../data/results/figures/course_response_time_vs_capacity.png)
 
-![Figure 3(b). Request hit rate versus cache capacity.](../data/results/figures/course_hit_rate_vs_capacity.png)
+![](../data/results/figures/course_hit_rate_vs_capacity.png)
 
 Figure 3. Average response time (top row) and request hit rate (bottom row) versus cache capacity (log scale); one column per course trace.
 
