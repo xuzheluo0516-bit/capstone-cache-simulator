@@ -7,3 +7,9 @@
 
 # Instructor-provided reference files must retain their original CRLF bytes.
 data/reference/** -text
+/docs/development-guidelines.md export-ignore
+/docs/video-B-script.md export-ignore
+/docs/video-C-script.md export-ignore
+/docs/video-edit-plan.md export-ignore
+/docs/B-final-checklist.md export-ignore
+/AGENTS.md export-ignore
