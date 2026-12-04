@@ -1,34 +1,34 @@
-# 课程 trace 实验:固定的设置与披露
+# Course-Trace Experiment: Fixed Settings and Disclosure
 
-课程在新版要求里提供了 `requests_sequential.csv`、`requests_repetitive.csv`、`requests_mixed.csv`
-(各 3000 个请求)和同一个 `resources.csv`。本文件记录在**正式运行前**固定下来的设置,
-以及一条必须披露的事实。
+In its updated requirements the course provides `requests_sequential.csv`, `requests_repetitive.csv` and `requests_mixed.csv`
+(3000 requests each) and a single `resources.csv`. This file records the settings that were fixed **before the formal run**,
+and one fact that must be disclosed.
 
-## 必须披露
-- 写本文件之前,我们已经用这套容量档和 H=20 在三个 trace 上跑过一次探索性试跑,看过结果的大致走向。
-  所以下面的"预期"是从负载特征推出的,不是在不知道结果的情况下做的预测;不能当作确认性检验。
-- 试跑之后又做了一个探索性诊断(RW-CSF 取不同 H),它不用于选 H,见下。
+## Required disclosure
+- Before this file was written, we had already run one exploratory trial on the three traces with this set of capacities and H=20, and had seen the rough direction of the results.
+  The "expectations" below are therefore derived from the workload characteristics and are not predictions made without knowing the results; they must not be treated as a confirmatory test.
+- After the trial, one more exploratory diagnostic was made (RW-CSF with different values of H). It is not used to choose H; see below.
 
-## 固定的设置(不因结果改动)
-- 策略:FIFO、LRU、LFU、GDSF、RW-CSF(CUSTOM)。
-- 容量:100 KiB、500 KiB、1 MiB、2 MiB、5 MiB(课程标准容量)、10 MiB,共六档。
-  来源:课程示例 100 KB / 500 KB / 1 MB / 5 MB / 10 MB,加 2 MiB 凑满要求的六档。
-- 命中延迟 5 ms;初始缓存为空;trace 是固定文件,所以每次运行结果完全确定,没有种子和标准差。
-- **H = 20,不在这三个 trace 上重新调参。** 20 是在合成调参 trace(种子 31415)上按预先规则选出的。
-  脚本里改用别的 H 会在 manifest 里标记为探索性,且不允许写入 `data/results/`。
-- 新增指标:淘汰次数(被驱逐的资源总数);超大资源请求数(资源大小 > 缓存容量的请求);
-  平均缓存利用率(每个请求处理后已用字节 ÷ 容量,对所有请求取平均)。
-- 不做显著性检验:trace 固定、没有重复,差距小于约 1% 的不当作有区别。
+## Fixed settings (not changed because of results)
+- Policies: FIFO, LRU, LFU, GDSF and RW-CSF (CUSTOM).
+- Capacities: 100 KiB, 500 KiB, 1 MiB, 2 MiB, 5 MiB (the course standard capacity) and 10 MiB, six tiers in all.
+  Source: the course examples 100 KB / 500 KB / 1 MB / 5 MB / 10 MB, plus 2 MiB to reach the required six tiers.
+- Hit latency 5 ms; the initial cache is empty; the traces are fixed files, so every run is fully deterministic, with no seeds or standard deviations.
+- **H = 20, not re-tuned on these three traces.** 20 was chosen on the synthetic tuning traces (seed 31415) by a pre-set rule.
+  Using another H in the script is marked as exploratory in the manifest, and writing it under `data/results/` is not allowed.
+- Added metrics: evictions (total number of evicted resources); oversized-resource requests (requests for a resource with size > cache capacity);
+  average cache utilization (used bytes ÷ capacity after each request is processed, averaged over all requests).
+- No significance tests: the traces are fixed and not repeated, and differences below about 1% are not treated as real differences.
 
-## 从负载特征推出的预期(见 docs/course-trace-results.md 的特征表)
-1. sequential 的资源热度接近均匀(每个资源 136 至 148 次),没有突出热门,
-   频率信息区分度低;大小和延迟信息应当更有用,预期 GDSF 与 RW-CSF 优于 FIFO/LRU/LFU。
-2. repetitive 里 4 个资源占约 87% 的请求,其中 lecture08.pdf(约 2.16 MiB)是最热门的资源;
-   容量 ≤ 2 MiB 时它放不下,预期 2 MiB 到 5 MiB 之间响应时间出现断崖。
-3. mixed 兼有热门资源和大文件,预期大小感知的策略(GDSF、RW-CSF)占优。
-4. 两个视频(约 42 MiB、57 MiB)大于所有容量档,任何策略都无法缓存,
-   预期字节命中率很低、源站流量几乎不随策略变化。
+## Expectations derived from the workload characteristics (see the characteristics table in docs/course-trace-results.md)
+1. The popularity of the resources in sequential is close to uniform (136 to 148 requests per resource), with no standout popular resource,
+   so frequency information discriminates poorly; size and latency information should be more useful, and GDSF and RW-CSF are expected to beat FIFO/LRU/LFU.
+2. In repetitive, 4 resources account for about 87% of the requests, and lecture08.pdf (about 2.16 MiB) is the most popular resource;
+   it does not fit at capacities ≤ 2 MiB, so a cliff in response time is expected between 2 MiB and 5 MiB.
+3. Mixed has both popular resources and large files, and size-aware policies (GDSF, RW-CSF) are expected to lead.
+4. The two videos (about 42 MiB and 57 MiB) are larger than every capacity tier and no policy can cache them,
+   so the byte hit rate is expected to be very low and the origin traffic almost independent of the policy.
 
-## 探索性诊断(不改变 H)
-`course_h_sensitivity.csv` 给出 RW-CSF 在 H = 5、20、100、500、∞ 下的结果。
-它只用来解释结果,不用来替换正式的 H=20。
+## Exploratory diagnostic (does not change H)
+`course_h_sensitivity.csv` gives the RW-CSF results at H = 5, 20, 100, 500 and ∞.
+It is used only to explain the results and not to replace the formal H=20.

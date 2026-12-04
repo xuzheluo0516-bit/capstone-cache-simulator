@@ -1,33 +1,33 @@
-# 热点漂移实验:预先登记(在运行前写下)
+# Hotspot-Drift Experiment: Pre-Registration (written before running)
 
-**状态说明(必须随结果一起披露):** 这个实验是看完主对比和消融结果之后才设计的,
-目的是检验"近期衰减在热点漂移下是否有用"。主结果里的负载热度固定,没法检验这一点。
-它是补充的假设检验,不是预先登记的主实验,也不参与 H 的选取(H 固定为 20)。
+**Status note (must be disclosed together with the results):** this experiment was designed after the main comparison and ablation results had been seen,
+to test whether "recency decay is useful under hotspot drift". The popularity in the main results' workloads is fixed, so they cannot test this.
+It is a supplementary hypothesis test, not a pre-registered main experiment, and it takes no part in choosing H (H is fixed at 20).
 
-## 设计
+## Design
 
-- 1 个客户端,1440 个请求,分 3 个阶段,每段 480 个请求。
-- 12 个资源,分 3 组,每组 4 个,每组的 4 个资源大小、延迟搭配完全相同:
-  大小 16、32、64、128 KiB;源站延迟 60、80、100、120 ms。
-- 第 p 阶段(p = 0、1、2)的热门组是第 p 组:85% 的请求从该组 4 个资源中等概率选一个,
-  15% 的请求从全部 12 个资源中等概率选一个。
-- 种子用正式种子 20261111 至 20261115,每个种子生成各自的 trace。
-- 策略:FIFO、LRU、LFU、GDSF、RW-CSF(H = 20,不再调)、RW-CSF 去掉衰减(H = ∞)。
-- 容量:32、128、256、512、1024 KiB。每组热门资源共 240 KiB,三组共 720 KiB,
-  所以 1024 KiB 时所有资源都放得下,预期所有策略相同。
-- 指标:平均响应时间(主),请求命中率,字节命中率。每个比较取 5 个种子的平均。
+- 1 client, 1440 requests, in 3 phases of 480 requests each.
+- 12 resources in 3 groups of 4; the four slots in every group use the same four size/latency pairings:
+  sizes 16, 32, 64 and 128 KiB; origin latencies 60, 80, 100 and 120 ms.
+- In phase p (p = 0, 1, 2) the hot group is group p: 85% of the requests pick one of the 4 resources of that group with equal probability,
+  and 15% of the requests pick one of all 12 resources with equal probability.
+- Seeds: the formal seeds 20261111 to 20261115, each generating its own trace.
+- Policies: FIFO, LRU, LFU, GDSF, RW-CSF (H = 20, not tuned again), and RW-CSF without decay (H = ∞).
+- Capacities: 32, 128, 256, 512 and 1024 KiB. The hot resources of each group total 240 KiB and the three groups total 720 KiB,
+  so at 1024 KiB all resources fit, and all policies are expected to be the same.
+- Metrics: average response time (primary), request hit rate and byte hit rate. Each comparison uses the mean over the 5 seeds.
 
-## 预测(以 128、256、512 KiB 三档为判断范围)
+## Predictions (judged over the three capacities 128, 256 and 512 KiB)
 
-- **P1:** RW-CSF 的平均响应时间比 LFU 低,在 256 KiB 档至少低 5%。
-  理由:LFU 的累计次数让旧热门组占着缓存。
-- **P2:** RW-CSF 与 GDSF 相差在 3% 以内,128、256、512 KiB 三档都要满足
-  (GDSF 的膨胀值 L 也会老化旧资源)。
-- **P3:** RW-CSF 比"去掉衰减"版本低,在 256 KiB 档至少低 3%。
+- **P1:** RW-CSF's average response time is lower than LFU's, by at least 5% at 256 KiB.
+  Reason: LFU's cumulative count lets the old hot group occupy the cache.
+- **P2:** RW-CSF and GDSF differ by no more than 3% (exactly 3% still counts), required at all three capacities 128, 256 and 512 KiB
+  (GDSF's inflation value L also ages old resources).
+- **P3:** RW-CSF is lower than the "no decay" version, by at least 3% at 256 KiB.
 
-## 判定规则
+## Decision rules
 
-- 判断按 5 个种子的平均值,不挑种子,不挑容量。
-- P1 到 P3 任何一条不成立,就在报告里如实写"不成立"。
-- 如果三条都不成立,结论写"衰减在热点漂移下的价值没有得到验证"。
-- 不因为结果不好而修改本设计、预测或判定规则。
+- Judgments use the mean over the 5 seeds, with no cherry-picking of seeds or capacities.
+- If any of P1 to P3 does not hold, the report states honestly that it "does not hold".
+- If all three fail, the conclusion reads "the value of decay under hotspot drift was not confirmed".
+- The design, predictions and decision rules are not modified because the results are poor.
