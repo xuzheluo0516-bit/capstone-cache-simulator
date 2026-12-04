@@ -1,25 +1,25 @@
-# 工作负载与批量实验设计
+# Workload and Batch Experiment Design
 
-关联 [#11](https://github.com/xuzheluo0516-bit/capstone-cache-simulator/issues/11) 和 [#12](https://github.com/xuzheluo0516-bit/capstone-cache-simulator/issues/12)。生成数据置于 `data/generated/`，可重建的跑批产物置于 `data/experiments/`，已提交的正式结果置于 `data/results/`；教授给出的 `data/reference/` 文件保持原样。
+Related to [#11](https://github.com/xuzheluo0516-bit/capstone-cache-simulator/issues/11) and [#12](https://github.com/xuzheluo0516-bit/capstone-cache-simulator/issues/12). Generated data is placed in `data/generated/`, rebuildable batch outputs in `data/experiments/`, and committed formal results in `data/results/`; the instructor-provided files in `data/reference/` are left unchanged.
 
-## 资源集与容量
+## Resource set and capacities
 
-参考 `resources.csv` 有 21 条资源。参考输出 A–E 只是其中五个资源，总计 169 KiB；仅请求它们时，500 KB 以上容量不会产生淘汰。参考库的两个视频是 44,462,080 B 和 59,637,760 B，在 10 MB 缓存下均不能进入，不能用它们单独验证“大资源挤出小资源”。
+The reference `resources.csv` has 21 resources. The reference outputs A–E use only five of them, totalling 169 KiB; when only these are requested, any capacity of at least 169 KiB (for example 500 KiB) produces no evictions. The two videos in the reference catalogue are 44,462,080 B and 59,637,760 B; neither fits in a 10 MiB cache, so they cannot be used on their own to verify "a large resource displaces small ones".
 
-生成器因此使用独立的 `experiment.example.invalid` URL 与相应 8 列资源元数据。原有十二个可缓存资源的大小分别为 8、12、16、20、24、32、40、48、64、96、128、384 KiB，总计 **872 KiB = 892,928 B**。`catalog[12]` 是 44 MiB 视频，用于验证超容量请求绕过缓存。顺序型负载在它**之后**追加专用资源：每个规模至少 60 个，实际为与请求数相同的 72、360 或 1440 个。新增资源大小在 16–256 KiB 之间轮换。前十三个资源的下标与重复型、混合型逻辑保持不变。每个输入文件均由现有 `load_inputs` 校验请求键唯一匹配。
+The generator therefore uses separate `experiment.example.invalid` URLs and the corresponding 8-column resource metadata. The twelve original cacheable resources are 8, 12, 16, 20, 24, 32, 40, 48, 64, 96, 128 and 384 KiB, totalling **872 KiB = 892,928 B**. `catalog[12]` is a 44 MiB video used to verify that an over-capacity request bypasses the cache. The sequential workload appends dedicated resources **after** it: at least 60 per scale, in practice as many as there are requests (72, 360 or 1440). The new resources rotate in size between 16 and 256 KiB. The indices of the first thirteen resources are unchanged, as is the logic of the repeated and mixed workloads. Every input file is validated by the existing `load_inputs` to ensure that request keys match uniquely.
 
-默认容量以精确字节记录，分别为 32 KiB (32,768 B)、128 KiB (131,072 B)、256 KiB (262,144 B)、512 KiB (524,288 B)、1024 KiB (1,048,576 B)。最后一档可以装下重复型/混合型使用的 872 KiB 基础资源集，顺序型的扩大资源池在每一档都产生淘汰压力。混合负载的前缀先请求 11 个小资源，再请求 384 KiB 资源；在 512 KiB 下，真实 FIFO、LRU、LFU 事件都记录了它挤出小资源。参考测试的 100 KiB = 102,400 B 是独立的硬要求，不与本实验默认档位混淆。
+The default capacities are recorded in exact bytes: 32 KiB (32,768 B), 128 KiB (131,072 B), 256 KiB (262,144 B), 512 KiB (524,288 B) and 1024 KiB (1,048,576 B). The largest capacity can hold the 872 KiB base resource set used by the repeated and mixed workloads, while the enlarged resource pool of the sequential workload creates eviction pressure at every capacity. The mixed workload's prefix first requests 11 small resources and then the 384 KiB resource; at 512 KiB, the real FIFO, LRU and LFU events all record it displacing small resources. The reference test's 100 KiB = 102,400 B is a separate hard requirement and must not be confused with the default capacities of these experiments.
 
-## 三类负载
+## Three kinds of workload
 
-- `repeated`：单客户端，以 85% 概率访问前四个热点资源，其余访问十二个资源中的任意一个。
-- `sequential`：单客户端，从按规模扩大的专用资源池中主要首次访问新资源；用固定种子随机选取约 12.5% 的请求位置重访已见资源。固定比例避免 72 条短 trace 因抽样波动偏离 10–15%。
-- `mixed`：`browser` 反复访问小资源，`media` 访问 128/384 KiB 资源并访问超容量视频，`random` 访问十二个资源中的随机对象。视频在固定前缀第 14 条出现，此后约每 100 条请求出现一次（索引 100、200、……）；它保留绕过测试，但不再以每 17 条一次的频率淹没字节指标。固定前缀保证 512 KiB 条件有可观察的缓存竞争。
-- `loop`：保留旧的十二资源 `index % 12` 循环，**仅作为额外最坏情形分析**。用 `--include-loop` 单独生成；默认三类正式负载与批量框架不包含它。
+- `repeated`: a single client that accesses one of the first four hot resources with probability 85% and otherwise accesses any one of the twelve resources.
+- `sequential`: a single client that mostly makes first visits drawn from a dedicated resource pool that grows with scale; about 12.5% of request positions, chosen at random with a fixed seed, revisit an already seen resource. Fixing the proportion keeps the 72-request short traces from drifting away from 10–15% through sampling noise.
+- `mixed`: the `browser` client repeatedly accesses small resources, the `media` client accesses the 128/384 KiB resources and the over-capacity video, and the `random` client accesses random objects among the twelve resources. The video appears at request 14 of the fixed prefix and then about once every 100 requests (request numbers 101, 201, …); this keeps the bypass test but no longer floods the byte metrics with one video every 17 requests. The fixed prefix guarantees observable cache competition at 512 KiB.
+- `loop`: keeps the old twelve-resource `index % 12` loop, **used only as an additional worst-case analysis**. Generate it separately with `--include-loop`; the three default formal workloads and the batch framework do not include it.
 
-每类默认生成 72、360、1440 条请求（`small`、`medium`、`large`）。时间戳从固定 UTC 起点逐秒递增，方法为 GET，CSV 六列与真实请求输入一致。每个条件的随机流由总种子、类型和规模确定；相同配置与种子产生逐字节相同的资源与请求 CSV。`*_metadata.json` 记录生成命令、种子、请求数、客户端数、资源大小及活跃资源总大小。
+Each kind is generated by default with 72, 360 and 1440 requests (`small`, `medium`, `large`). Timestamps increase by one second from a fixed UTC start, the method is GET, and the six CSV columns match the real request input. The random stream for each condition is determined by the overall seed, the kind and the scale; the same configuration and seed produce byte-identical resource and request CSV files. `*_metadata.json` records the generation command, seed, request count, client count, resource sizes and the total size of the active resources.
 
-调参专用输入使用**种子 `31415`**，生成到 `data/tuning/`；**这是调参用，不参与正式结果**。正式实验使用五个种子：`20261111`、`20261112`、`20261113`、`20261114`、`20261115`。调参后固定策略参数，再用五个正式种子运行，不依据正式结果重新选参。
+Input dedicated to tuning uses **seed `31415`** and is generated into `data/tuning/`; **it is for tuning and does not enter the formal results**. The formal experiments use five seeds: `20261111`, `20261112`, `20261113`, `20261114` and `20261115`. After tuning, the policy parameters are fixed and then run with the five formal seeds; they are not re-selected based on formal results.
 
 ```bash
 python -m cache_simulator.workloads --output-dir data/tuning --seed 31415
@@ -27,31 +27,30 @@ python -m cache_simulator.workloads --output-dir data/generated --seed 20261111
 python -m cache_simulator.workloads --output-dir data/loop --seed 31415 --include-loop
 ```
 
-其他正式种子应分别写入独立目录，避免覆盖同名 CSV；例如 `data/generated/seed-20261112/`。`data/reference/` 不参与生成且保持原样。
+The other formal seeds should each be written to a separate directory so that CSV files of the same name are not overwritten, for example `data/generated/seed-20261112/`. `data/reference/` takes no part in generation and is left unchanged.
 
-## 跑批与审计
+## Batch runs and audit
 
-### 实验变量清单
+### Experiment variables
 
-- 自变量：负载类型（重复、顺序、混合；额外 loop 单独分析）、规模（72/360/1440 条）、缓存容量（精确字节数）、替换策略（FIFO/LRU/LFU/GDSF/CUSTOM），正式种子（上述五个）。
-- 控制条件：同一条件下复用完全相同的资源与请求 CSV、种子、5 ms 命中延迟、空缓存初始状态、全请求计入统计且无预热；资源大小和源站延迟由输入 CSV 固定。
-- 结果：请求命中率、字节命中率、平均响应时间、源站流量、逐客户端命中率与平均响应时间，以及逐请求事件。保存资源/请求哈希与代码标识，以便复核图表来源。
+- Independent variables: workload kind (repeated, sequential, mixed; the extra loop analyzed separately), scale (72/360/1440 requests), cache capacity (exact bytes), replacement policy (FIFO/LRU/LFU/GDSF/CUSTOM), and the formal seeds (the five above).
+- Controlled conditions: under a given condition, exactly the same resource and request CSV files, seed, 5 ms hit latency and empty initial cache are reused; all requests are counted in the statistics with no warm-up; resource sizes and origin latencies are fixed by the input CSV.
+- Results: request hit rate, byte hit rate, average response time, origin traffic, per-client hit rate and average response time, and per-request events. Resource/request hashes and a code identifier are saved so that the origin of every figure can be re-checked.
 
-
-批量实验沿用 **同一负载和容量下所有策略读取同一对 CSV**、每轮从空缓存开始、所有请求计入统计、命中延迟 5 ms 的约定。FIFO、LRU、LFU、GDSF、CUSTOM 均已注册。`cache_simulator.experiments` 是早期批量框架；正式的调参、五策略主实验、公平性、消融、漂移与绘图统一使用 `d_experiments/run_all.py`。
+The batch experiments follow the convention that **all policies under the same workload and capacity read the same pair of CSV files**, every run starts from an empty cache, all requests are counted in the statistics, and the hit latency is 5 ms. FIFO, LRU, LFU, GDSF and CUSTOM are all registered. `cache_simulator.experiments` is the early batch framework; the formal tuning, five-policy main experiment, fairness, ablation, drift and plotting on synthetic workloads all use `d_experiments/run_all.py`, and the 90 formal runs on the three course traces use `d_experiments/course/run_course.py` (see [course-trace-results.md](course-trace-results.md)).
 
 ```bash
 python -m cache_simulator.experiments --output-dir data/experiments/seed-20261111 --seed 20261111
 ```
 
-上面的命令仅供早期框架回归。正式主实验固定使用 `large` 规模，每个种子 **3 类负载 × 5 档容量 × 5 个策略 = 75 次运行**，五个正式种子共 375 次。运行 `python d_experiments/run_all.py` 可依次生成调参、主实验、公平性、消融、漂移和图表，默认输出到忽略的 `data/experiments/run_all/`，不会覆盖已提交的 `data/results/`。
+The command above is only for regression-testing the early framework. The committed formal main experiment uses the `large` scale; `run_all.py` defaults to `--scale large` and exposes the option for exploratory runs; each seed has **3 workloads × 5 capacities × 5 policies = 75 runs**, and the five formal seeds give 375 in total. Running `python d_experiments/run_all.py` generates tuning, the main experiment, fairness, ablation, drift and figures in order, writing by default to the ignored `data/experiments/run_all/` and never overwriting the committed `data/results/`.
 
-### 已做的验收检查
+### Acceptance checks performed
 
-- #11 验收 1：三个正式负载各生成 72、360、1440 条请求，共九组；每组都通过项目的 `load_inputs` 校验。同一配置/种子的资源和请求 CSV 逐字节一致。五个正式种子的顺序型 trace 在三个规模上均为 **12.5% 重访**。
-- #11 验收 3：在 512 KiB 混合负载中，第 12 条请求的 384 KiB 资源进入缓存，FIFO、LRU、LFU 的真实引擎事件各记录 **10 个小资源被淘汰**。第 14 条超容量视频未进入缓存，也未淘汰原有内容。
-- #12 淘汰压力与不变量：顺序型 360 条请求、种子 `20261111` 在五个默认容量下，FIFO/LRU/LFU 的每个组合均有实际淘汰事件（最少 119 次）。检查了 `hits + misses = requests`、`hit_bytes + origin_bytes = request_bytes` 和每步已用容量不超过配置。另用 D 提供的 RW-CSF/GDSF 文件做临时五策略集成试跑，225/225 次完成；该试跑用于接口验证，**不是正式五策略结果**，也不替代 D 的 PR 合入与验收。
+- #11 acceptance 1: each of the three formal workloads was generated with 72, 360 and 1440 requests, nine sets in all; each set passes the project's `load_inputs` validation. For the same configuration and seed, the resource and request CSV files are byte-identical. For the five formal seeds, the sequential trace has **12.5% revisits** at all three scales.
+- #11 acceptance 3: in the 512 KiB mixed workload, the 384 KiB resource at request 12 enters the cache, and the real engine events for FIFO, LRU and LFU each record **10 small resources evicted**. The over-capacity video at request 14 did not enter the cache and evicted nothing that was already there.
+- #12 eviction pressure and invariants: for the sequential trace with 360 requests and seed `20261111`, every FIFO/LRU/LFU combination at the five default capacities has actual eviction events (at least 130, at 32 KiB). We checked `hits + misses = requests`, `hit_bytes + origin_bytes = request_bytes` and that the used capacity never exceeds the configured one at any step. In addition, the early framework `python -m cache_simulator.experiments` was run in full for one seed with all five policies, 3 workloads × 3 scales × 5 capacities × 5 policies = 225 runs, all completed; this run validates the framework and is **not a formal five-policy result** (the formal results are in `data/results/`).
 
-输出包括每轮十列原始 `events/*.csv`、总体 `summary.csv`、逐客户端 `clients.csv` 和 `manifest.json`。清单写明计划/完成次数、配置、精确容量、种子、输入文件与 SHA-256、代码 Git SHA（若可用）及源代码 SHA-256、Python/包版本、策略参数与每轮状态。默认策略参数为空对象；若自定义策略有构造参数，可用 `--policy-parameters-json params.json` 传入如 `{"CUSTOM": {"weight": 0.5}}`，清单会记录实际参数。失败记录错误并以非零退出码停止，不静默缺失结果。指标不变量检查包括请求、客户端和字节守恒；引擎和指标模块检查容量上限。每次运行覆盖现有 #8 指标，结果可用输入哈希和事件文件追溯。
+The output includes the per-run ten-column raw `events/*.csv`, the overall `summary.csv`, the per-client `clients.csv` and `manifest.json`. The manifest records the planned/completed run counts, the configuration, the exact capacities, the seed, the input files with their SHA-256 hashes, the code Git SHA (if available) and the source-code SHA-256, the Python/package versions, the policy parameters and the status of each run. The default policy parameters are an empty object; if the custom policy has constructor parameters, they can be passed with `--policy-parameters-json params.json`, for example `{"CUSTOM": {"half_life": 20.0}}`, and the manifest records the parameters actually used. A failure records the error and stops with a non-zero exit code, so results are never silently missing. The metric invariant checks include conservation of requests, clients and bytes; the engine and metrics modules check the capacity limit. Each run covers the existing #8 metrics, and the results can be traced back through the input hashes and event files.
 
-正式结果与输入/代码的独立审计见 [results-audit.md](results-audit.md)，可供报告使用的方法文字见 [report-experiment-method.md](report-experiment-method.md)。已提交的 `data/results/` 与可重建的 `data/experiments/` 应按审计文档中的归档边界分别处理。
+An independent audit of the formal results against the inputs and code is in [results-audit.md](results-audit.md), and text on the method that can be used in the report is in [report-experiment-method.md](report-experiment-method.md). The committed `data/results/` and the rebuildable `data/experiments/` should be handled separately according to the archiving boundary defined in the audit document.
