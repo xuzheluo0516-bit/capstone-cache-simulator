@@ -17,7 +17,7 @@ The published mixed workload has 1,440 requests per seed. A candidate fixed clie
 
 Example: CUSTOM 512 KiB request hit rate = (483*0.9730848861283643 + 486*0.4082304526748971 + 471*0.5447983014861996)/1440 = 0.6423611111. Latency = (483*7.540786749482402 + 486*148.3724279835391 + 471*65.30870488322718)/1440 = 73.9663888889 ms. Byte hit rate cannot generally be derived from averaged origin traffic because per-seed denominators may differ.
 
-All five committed manifests have 75 planned, 75 completed, 75 unique condition keys and 75 complete run statuses (375 total). Each records source revision 170da5de4cdaf3054b856c9689848a0b22c8687e. This verifies the recorded counts, not actual execution.
+All five committed manifests have 75 planned, 75 completed, 75 unique condition keys and 75 complete run statuses (375 total). Each records the same `code_version` as the other non-course manifests; the current SHA and its post-hoc provenance are documented in `docs/results-audit.md`. This verifies the recorded counts, not actual execution.
 
 ## Raw replay (PASS within the requested scope, 2026-11-30)
 From repository root, use a fresh scratch directory:
