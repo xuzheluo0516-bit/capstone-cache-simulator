@@ -1,5 +1,7 @@
 # Shared Web Cache Simulator: Design and Experimental Evaluation
 
+**F26 Introduction to Computer Science Capstone | Five-person team | 4 December 2026**
+
 **Abstract.** We built a trace-driven shared HTTP cache simulator and compared FIFO, LRU, LFU, the additional GreedyDual-Size-Frequency (GDSF) baseline, and our custom Recency-Weighted Cost-Size-Frequency (RW-CSF) policy. Three course traces at six cache capacities yielded 90 runs. At the standard 5 MiB capacity and fixed H = 20, GDSF had the lowest average response time on all three traces; RW-CSF ranked second, 2.9–4.5% slower than GDSF. At 10 MiB, no evictions occurred and all five policies gave identical results.
 
 ## 1. System Design and Validation
