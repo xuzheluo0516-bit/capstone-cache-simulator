@@ -454,7 +454,7 @@ Every `manifest.json` produced by `run_suite()` records at least:
 | `hit_latency_ms` | Hit latency used for every run |
 | `initial_state` | Empty cache, no warm-up |
 | `policies`, `policy_parameters` | Policies and constructor parameters (for example `CUSTOM.half_life`) |
-| `code_version` | Git revision when the generator captures it; the committed drift value is a manual historical backfill (see `docs/results-audit.md`) |
+| `code_version` | Git revision automatically captured by current `run_suite()` for new runs; the committed drift and h-tuning values are manual post-hoc historical annotations, not runtime captures (see `docs/results-audit.md`) |
 | `source_sha256` | SHA-256 of the archived `src/cache_simulator/` source files; a content identifier, not proof of a Git commit |
 | `experiment_source_sha256` | SHA-256 of the top-level `d_experiments/*.py` source-file content. It is a content identifier, not proof of the exact scripts used at runtime, and does not include subdirectories. |
 | `dependency_versions` | Python and package versions |
@@ -466,8 +466,12 @@ Every `manifest.json` produced by `run_suite()` records at least:
 The drift manifest is written directly by `run_drift.py`, not through
 `run_suite()`. Its generator does not record `code_version`; the committed
 drift value was manually backfilled as a historical annotation, not a
-runtime capture. The `h-tuning` manifest is produced through
-`run_suite()` and its `code_version` is captured automatically. The
+runtime capture. The `h-tuning` manifest is produced through `run_suite()`,
+and current `run_suite()` captures `code_version` automatically for new
+main, ablation, and h-tuning runs. That describes current generator behavior,
+not the provenance of the committed historical h-tuning manifest: its
+`c362b71961266737d2e0a2fafe5e72cd14fa1b95` value was written during the
+post-hoc provenance update, not captured by a fresh `run_suite()` run. The
 `course` manifest is produced by its own runner and audited separately;
 it is not part of the 12-manifest version-tuple check.
 
