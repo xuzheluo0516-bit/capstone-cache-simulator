@@ -1,33 +1,33 @@
-# 标准缓存策略验收
+# Standard Cache Policy Validation
 
-FIFO 按插入先后淘汰。LRU 按最近一次访问的先后淘汰。LFU 优先淘汰当前驻留期间访问次数最少的资源，同频时淘汰最久未访问者。LFU 新插入时计数为 1，命中时递增，淘汰后重插重新计数。输出中的缓存内容始终按插入顺序排列。
+FIFO evicts in order of insertion. LRU evicts in order of most recent access. LFU first evicts the resource with the fewest accesses during its current residency, and on a tie evicts the one accessed longest ago. LFU starts the count at 1 on insertion, increments it on a hit, and starts counting again if the resource is reinserted after eviction. The cache contents in the output are always listed in insertion order.
 
-## 一键对账
+## One-command reconciliation
 
-按 [HOWTO](../HOWTO.md) 安装后，在仓库根目录执行：
+After installing as described in the [HOWTO](../HOWTO.md), run the following from the repository root:
 
 ```text
 python -m unittest discover -s tests -t .
 python -m cache_simulator.reference_validation
 ```
 
-三种策略均从空缓存开始，容量为 102,400 字节，命中延迟为 5 ms。脚本对照三份参考 CSV，检查 15 条请求的逐字段结果、汇总及逐客户端指标。逐字段不匹配时会报告策略、请求序号、字段及预期值和实际值，并以非零退出码结束。列表保留顺序，`-` 表示空列表。数值按数值比较，合法引号和换行形式可以不同。
+All three policies start from an empty cache with a capacity of 102,400 bytes and a hit latency of 5 ms. The script compares against the three reference CSVs and checks the field-by-field results, the summary and the per-client metrics for the 15 requests. On a field mismatch it reports the policy, the request number, the field, and the expected and actual values, and exits with a non-zero code. Lists keep their order, and `-` denotes an empty list. Numbers are compared numerically, and legal quoting and newline forms may differ.
 
-| 策略 | 命中／总请求 | 请求命中率 | 字节命中率 | 源站流量（B） | 平均响应（ms） |
+| Policy | Hits / total requests | Request hit rate | Byte hit rate | Origin traffic (B) | Average response (ms) |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| FIFO | 3／15 | 20.00% | 17.60% | 421,888 | 95.33 |
-| LRU | 3／15 | 20.00% | 21.20% | 403,456 | 92.33 |
-| LFU | 4／15 | 26.67% | 27.60% | 370,688 | 84.33 |
+| FIFO | 3/15 | 20.00% | 17.60% | 421,888 | 95.33 |
+| LRU | 3/15 | 20.00% | 21.20% | 403,456 | 92.33 |
+| LFU | 4/15 | 26.67% | 27.60% | 370,688 | 84.33 |
 
-第 9 步 FIFO 依次淘汰 `C,D`，LRU 淘汰 `D,A`，LFU 淘汰 `C,B`。LFU 第 13 步淘汰 `B,D`。逐步结果见[参考答案](../data/reference/reference_trace_answer_key.md)，字段和统计口径见[数据字典](data_dictionary.md)。
+At step 9, FIFO evicts `C,D` in that order, LRU evicts `D,A`, and LFU evicts `C,B`. At step 13, LFU evicts `B,D`. For the step-by-step results see the [reference answer key](../data/reference/reference_trace_answer_key.md); for the fields and the statistical conventions see the [data dictionary](data_dictionary.md).
 
-## 自定义策略可复用的手算用例
+## Hand-calculated cases reusable for custom policies
 
-每个用例从空缓存开始，每个资源占 1 字节。表中列的是最后一步的淘汰对象。
+Each case starts from an empty cache and every resource occupies 1 byte. The table lists the victim evicted at the last step.
 
-| 场景 | 容量（B） | 请求顺序 | FIFO | LRU | LFU |
+| Scenario | Capacity (B) | Request order | FIFO | LRU | LFU |
 | --- | ---: | --- | --- | --- | --- |
-| 三个驻留资源同频 | 3 | `A B C B A C D` | `A` | `B` | `B` |
-| 高频旧访问和低频新访问竞争 | 2 | `A A B C` | `A` | `A` | `B` |
+| Three resident resources with equal frequency | 3 | `A B C B A C D` | `A` | `B` | `B` |
+| Old high-frequency access competes with a new low-frequency access | 2 | `A A B C` | `A` | `A` | `B` |
 
-第一例插入 `D` 前，`A`、`B`、`C` 都访问过两次，最近一次访问分别在第 5、4、6 步。LFU 在三者中淘汰第 4 步最后访问的 `B`。第二例插入 `C` 前，`A` 访问两次，最近在第 2 步。`B` 访问一次，最近在第 3 步。LRU 淘汰 `A`，LFU 淘汰 `B`。
+In the first case, before `D` is inserted, `A`, `B` and `C` have each been accessed twice, with their most recent accesses at steps 5, 4 and 6 respectively. Among the three, LFU evicts `B`, whose last access was at step 4. In the second case, before `C` is inserted, `A` has been accessed twice, most recently at step 2, and `B` has been accessed once, at step 3. LRU evicts `A` and LFU evicts `B`.
