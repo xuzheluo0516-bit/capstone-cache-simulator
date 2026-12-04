@@ -1,35 +1,36 @@
-# 输入解析与缓存引擎契约
+# Input Parsing and Cache Engine Contract
 
-本文件记录 issue #4 与 #5 的实现约定，供策略、指标和 CLI 模块接入。
+This file records the implementation conventions of issues #4 and #5, for the policy, metrics and CLI modules to build on.
 
-## 输入解析
+## Input parsing
 
-- `resources.csv` 必须依次包含 `scheme,host,path,status_code,content_type,size_bytes,origin_latency_ms,cache_control`。
-- 请求 CSV 必须依次包含 `timestamp,client_id,method,scheme,host,path`。
-- CSV 使用 Python 标准库 `csv` 的严格模式解析，支持引号内的逗号、换行和双引号转义。错误闭合或未闭合的引号（包括表头）抛出 `InputValidationError`，包含文件及解析器发现错误的物理行号。
-- 资源唯一键为 `(scheme, host, path)`。重复键、未知请求资源、非 `GET` 请求、非法大小、延迟和时间戳都会抛出 `InputValidationError`，错误信息包含文件、行号及可用时的资源键。
-- 请求先按时间戳稳定排序，再分配从 1 开始的 `sequence`。时间戳相同的请求保持原文件顺序。
-- `size_bytes` 和容量均使用字节。大小必须是非负整数；延迟必须是非负有限数。
-- 只有表头或完全为空的请求文件合法并解析为空请求序列。非空内容缺少表头或字段不完整则报错。
+- `resources.csv` must contain, in order, `scheme,host,path,status_code,content_type,size_bytes,origin_latency_ms,cache_control`.
+- The request CSV must contain, in order, `timestamp,client_id,method,scheme,host,path`.
+- CSV is parsed with the Python standard library `csv` in strict mode, supporting commas, newlines and doubled-quote escapes inside quoted fields. A mis-closed or unclosed quote (including in the header) raises `InputValidationError`, which includes the file and the physical line where the parser found the error.
+- The unique resource key is `(scheme, host, path)`. Duplicate keys, unknown request resources, non-`GET` requests, and invalid sizes, latencies and timestamps all raise `InputValidationError`, and the message includes the file, the line and, where available, the resource key.
+- Requests are first stably sorted by timestamp, and then `sequence` numbers starting from 1 are assigned. Requests with the same timestamp keep the original file order.
+- `size_bytes` and the capacity are both in bytes. A size must be a non-negative integer; a latency must be a non-negative finite number.
+- A request file with only a header, or a completely empty one, is valid and is parsed as an empty request sequence. Non-empty content with a missing header or with incomplete fields is an error.
 
-## 共享缓存引擎
+## Shared cache engine
 
-- `SharedCacheEngine` 默认容量为 `102400` 字节，默认命中延迟为 `5.0` ms；两者均可通过构造参数修改。
-- 缓存按 `ResourceKey` 共享，所有客户端访问同一资源时只有一个副本。
-- 未命中且资源大小不超过容量时，引擎调用策略选择受害者并连续淘汰，直到资源能够放入后插入。
-- 资源大小恰好等于容量时可以缓存；超过容量时不插入、不淘汰，也不改变已有缓存和策略状态。
-- 命中响应时间只使用配置的 `hit_latency_ms`；未命中使用资源的 `origin_latency_ms`，不叠加命中延迟。
-- 每次处理请求都会产生一个 `RequestResult`。事件包含请求、HIT/MISS、淘汰顺序、插入顺序、已用字节、响应时间和本次源站流量。指标累计由 #8 的事件消费者负责，引擎不重复计数。
-- `reset()` 同时清空缓存、字节计数、已处理请求序号和策略状态。新的独立实验也可直接创建新的引擎实例。
+- `SharedCacheEngine` has a default capacity of `102400` bytes and a default hit latency of `5.0` ms; both can be changed through constructor arguments.
+- The cache is shared by `ResourceKey`: when all clients access the same resource there is only one copy.
+- On a miss where the resource size does not exceed the capacity, the engine calls the policy to choose victims and evicts consecutively until the resource fits, and then inserts it.
+- A resource whose size is exactly the capacity can be cached; one that exceeds the capacity is neither inserted nor does it evict anything, and it does not change the existing cache or the policy state.
+- The hit response time uses only the configured `hit_latency_ms`; a miss uses the resource's `origin_latency_ms` without adding the hit latency.
+- Every processed request produces one `RequestResult`. The event contains the request, HIT/MISS, the eviction order, the insertion order, the used bytes, the response time and this request's origin traffic. Metric accumulation is the job of the event consumer of #8; the engine does not count again.
+- `reset()` clears the cache, the byte counter, the processed request numbers and the policy state together. A new independent experiment can also simply create a new engine instance.
 
-## 策略接口
+## Policy interface
 
-策略实现 `EvictionPolicy` 协议：
+A policy implements the `EvictionPolicy` protocol:
 
-- `on_hit(key, step)`：观察一次命中。
-- `on_insert(key, step)`：观察一次已提交的插入。
-- `select_victim(resident_keys, step)`：从当前驻留键中选择淘汰对象。
-- `on_evict(key, step)`：观察一次已提交的淘汰。
-- `reset()`：清空策略状态。
+- `on_hit(key, step)`: observe one hit.
+- `on_insert(key, step)`: observe one committed insertion.
+- `should_admit(resource, step)`: optional. It is called on a miss for a resource that does not exceed the capacity, before eviction, and must return a `bool`; a policy that does not implement it is treated as admitting. When it returns `False`, the request is counted as a miss and nothing is inserted or evicted.
+- `select_victim(resident_keys, step)`: choose the eviction victim from the currently resident keys.
+- `on_evict(key, step)`: observe one committed eviction.
+- `reset()`: clear the policy state.
 
-引擎负责驻留集合和字节容量；策略只维护选择受害者所需状态。若策略返回非驻留资源键，引擎会抛出 `PolicyContractError`。
+The engine owns the resident set and the byte capacity; a policy maintains only the state needed to choose a victim. If a policy returns a non-resident resource key, the engine raises `PolicyContractError`.
