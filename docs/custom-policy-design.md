@@ -1,77 +1,77 @@
-# 自定义策略设计文档：RW-CSF
+# Custom Policy Design: RW-CSF (Recency-Weighted Cost-Size-Frequency)
 
-> 对应 Issue #10（设计文档、可运行实现、测试、局限说明）。
-> 实现：`src/cache_simulator/rwcsf.py`，CLI 名称 `CUSTOM`；测试：`tests/test_rwcsf.py`。
-> 对比基线：`src/cache_simulator/gdsf.py`（CLI 名称 `GDSF`），测试：`tests/test_gdsf.py`。
+> Corresponds to Issue #10 (design document, runnable implementation, tests, statement of limitations).
+> Implementation: `src/cache_simulator/rwcsf.py`, CLI name `CUSTOM`; tests: `tests/test_rwcsf.py`.
+> Comparison baseline: `src/cache_simulator/gdsf.py` (CLI name `GDSF`); tests: `tests/test_gdsf.py`.
 
-## 1. 优化目标
+## 1. Optimization goal
 
-**主目标：平均响应时间**（课程模型：命中 5 ms，未命中 = 源站延迟）。
+**Primary goal: average response time** (course model: a hit costs 5 ms, a miss costs the origin latency).
 
-同时报告：请求命中率、字节命中率、源站流量、每客户端结果。
-RW-CSF 不要求在所有指标和所有负载上胜出；目的是说明它在哪些条件下更好、代价是什么。
+We also report request hit rate, byte hit rate, origin traffic and per-client results.
+RW-CSF is not required to win on every metric or every workload; the aim is to show under which conditions it does better and what it costs.
 
-动机（共享缓存里资源的价值并不相同）：
+Motivation (resources in a shared cache are not equally valuable):
 
-- FIFO、LRU 不看资源大小与源站延迟。
-- LFU 的累计次数永不衰减，过去的热门资源会长期占着缓存。
-- 一个大文件可能一次挤走多个"小而慢"的热门页面。
+- FIFO and LRU ignore resource size and origin latency.
+- LFU's cumulative count never decays, so formerly popular resources can occupy the cache for a long time.
+- One large file can displace several "small but slow" popular pages at once.
 
-RW-CSF 的想法：把缓存空间当作有限资本，优先保留"当前每占一字节空间、能省最多时间"的资源。
+The idea behind RW-CSF: treat cache space as limited capital and keep the resources that currently save the most time per byte of cache they occupy.
 
-## 2. 策略定义
+## 2. Policy definition
 
-对缓存中的资源 $i$，在第 $n$ 个请求时：
+For a resource $i$ in the cache, at the $n$-th request:
 
 $$P_i(n)=\frac{F_i(n)\cdot \Delta T_i}{s_i},\qquad
 F_i(n)=\sum_{j\in A_i}2^{-(n-n_j)/H},\qquad
 \Delta T_i=\max(\ell_i-h,\,0)$$
 
-- $F_i$：近期加权访问次数。每次访问计 1 分，每过 $H$ 个请求权重减半。
-- $\ell_i$：该资源的源站延迟；$h$：命中延迟（课程固定 5 ms）。
-- $\Delta T_i$：命中一次真正省下的时间。
-- $s_i$：资源大小（字节）。
-- **淘汰 $P$ 最小者。** 平局时淘汰最近最少访问者，再平局按 `ResourceKey` 排序（保证确定性）。
-- 零字节资源 $P=\infty$（淘汰它不释放空间，所以只有缓存里没有别的资源时才会被选中）。
+- $F_i$: recency-weighted access count. Each access counts 1, and its weight halves every $H$ requests.
+- $\ell_i$: the resource's origin latency; $h$: the hit latency (fixed at 5 ms by the course).
+- $\Delta T_i$: the time one hit actually saves.
+- $s_i$: resource size in bytes.
+- **Evict the resource with the smallest $P$.** Ties go to the least recently accessed resource; remaining ties are broken by `ResourceKey` order (for determinism).
+- A zero-byte resource has $P=\infty$ (evicting it frees no space, so it is chosen only when no other resource is in the cache).
 
-$H$ 的单位是**请求数**，不是时间。
+$H$ is measured in **requests**, not in time.
 
-### 增量更新（实现方式）
+### Incremental update (how it is implemented)
 
-- 插入：$F\leftarrow 1$，记录 $n_{last}\leftarrow n$。
-- 命中：$F\leftarrow F\cdot 2^{-(n-n_{last})/H}+1$，$n_{last}\leftarrow n$。
-- 淘汰：该资源的记录删除（与课程 LFU 一致，淘汰后历史清零）。
+- Insertion: $F\leftarrow 1$, record $n_{last}\leftarrow n$.
+- Hit: $F\leftarrow F\cdot 2^{-(n-n_{last})/H}+1$, $n_{last}\leftarrow n$.
+- Eviction: the resource's record is deleted (consistent with the course LFU, history is cleared after eviction).
 
-## 3. 数据结构
+## 3. Data structures
 
-每个缓存中的资源一条记录：
+One record per resource in the cache:
 
-| 字段 | 含义 |
+| Field | Meaning |
 |---|---|
-| `F` | 上次访问时的衰减频率 |
-| `last`（$n_{last}$） | 上次访问的请求序号（同时用作"最近最少访问"平局依据） |
-| `(ΔT, s)` | 由 `should_admit(resource)` 读入的收益与大小 |
+| `F` | Decayed frequency as of the last access |
+| `last` ($n_{last}$) | Request number of the last access (also used as the "least recently accessed" tie-breaker) |
+| `(ΔT, s)` | Gain and size, read in by `should_admit(resource)` |
 
-引擎只把 key 和 step 传给多数回调，资源大小和延迟是在 `should_admit` 中记录的（该函数**始终返回 True**）。
-也可以在构造函数中传入 `resources=`。
+For most callbacks the engine passes only the key and the step, so the resource's size and latency are recorded in `should_admit` (which **always returns True**).
+They can also be supplied through the `resources=` constructor argument.
 
-可选参数（实验用）：
+Optional parameters (for experiments):
 
-| 参数 | 默认 | 含义 |
+| Parameter | Default | Meaning |
 |---|---|---|
-| `half_life` | 20.0 | 半衰期 $H$（请求数）；`math.inf` 表示不衰减 |
-| `hit_latency_ms` | 5.0 | 与引擎一致 |
-| `use_latency` | True | False 时 $\Delta T$ 取 1（消融用） |
-| `use_size` | True | False 时 $s$ 取 1（消融用） |
-| `inherit` | False | True 时淘汰的资源进入"遗忘表"，再来时先衰减再加 1 |
-| `forget_limit` | 1000 | 遗忘表上限 |
+| `half_life` | 20.0 | Half-life $H$ (in requests); `math.inf` means no decay |
+| `hit_latency_ms` | 5.0 | Same as the engine |
+| `use_latency` | True | When False, $\Delta T$ is set to 1 (for ablation) |
+| `use_size` | True | When False, $s$ is set to 1 (for ablation) |
+| `inherit` | False | When True, an evicted resource goes into a "forgotten" table; when it returns, its old count is decayed first and then incremented by 1 |
+| `forget_limit` | 1000 | Maximum size of the forgotten table |
 
-## 4. 伪代码
+## 4. Pseudocode
 
 ```text
 on should_admit(resource, n):
     info[resource.key] = (max(resource.origin_latency - h, 0), resource.size)
-    return True                      # 不做准入拒绝
+    return True                      # no admission rejection
 
 on insert(key, n):
     F[key] = 1;  last[key] = n
@@ -89,95 +89,98 @@ on evict(key, n):
     delete F[key], last[key]
 ```
 
-## 5. 手算验证例子
+## 5. Hand-calculated example
 
-设置：容量 100 KiB，命中延迟 5 ms，$H=10$，每个资源 30 KiB。
-A、C、D 源站延迟 105 ms（$\Delta T=100$），B 源站延迟 35 ms（$\Delta T=30$）。
-请求序列 A, A, A, B, B, C, D；第 7 步请求 D 时缓存里有 A、B、C，必须淘汰一个。
+Setup: capacity 100 KiB, hit latency 5 ms, $H=10$, every resource 30 KiB.
+Resources A, C and D have an origin latency of 105 ms ($\Delta T=100$); resource B has an origin latency of 35 ms ($\Delta T=30$).
+The request sequence is A, A, A, B, B, C, D. At step 7, when D is requested, the cache holds A, B and C, so one must be evicted.
 
-| 资源 | LRU 依据 | LFU 依据 | RW-CSF（$n=7$） |
+| Resource | LRU basis | LFU basis | RW-CSF ($n=7$) |
 |---|---|---|---|
-| A | 最后访问第 3 步（最久） | 频率 3 | $F=2^{-0.6}+2^{-0.5}+2^{-0.4}\approx2.12$，$P\approx7.08$ |
-| B | 最后访问第 5 步 | 频率 2 | $F=2^{-0.3}+2^{-0.2}\approx1.68$，$P\approx1.68$ |
-| C | 最后访问第 6 步 | 频率 1 | $F=2^{-0.1}\approx0.93$，$P\approx3.11$ |
-| 被淘汰 | A | C | **B** |
+| A | Last accessed at step 3 (longest ago) | Frequency 3 | $F=2^{-0.6}+2^{-0.5}+2^{-0.4}\approx2.12$, $P\approx7.08$ |
+| B | Last accessed at step 5 | Frequency 2 | $F=2^{-0.3}+2^{-0.2}\approx1.68$, $P\approx1.68$ |
+| C | Last accessed at step 6 | Frequency 1 | $F=2^{-0.1}\approx0.93$, $P\approx3.11$ |
+| Evicted | A | C | **B** |
 
-三个策略淘汰的资源各不相同。RW-CSF 淘汰 B，是因为它命中一次只省 30 ms，却占着和别人一样的空间。
-该例子已写成单元测试（`tests/test_rwcsf.py`）。
+In this example the size $s$ in $P$ is taken in KiB (30); measuring it in bytes would multiply every $P$ by the same constant and change nothing about the ranking.
 
-## 6. 与三种标准策略的本质区别
+The three policies evict three different resources. RW-CSF evicts B because one hit on B saves only 30 ms while B occupies as much space as the others.
+This example is implemented as a unit test (`tests/test_rwcsf.py`).
 
-| 策略 | 依据 | 看不到的信息 |
+## 6. How it differs from the three standard policies
+
+| Policy | Basis | Information it cannot see |
 |---|---|---|
-| FIFO | 进入缓存的先后 | 访问、大小、延迟 |
-| LRU | 最近一次访问 | 访问次数、大小、延迟 |
-| LFU | 累计访问次数（淘汰后重置） | 近期性、大小、延迟 |
-| **RW-CSF** | 衰减频率 × 命中收益 ÷ 大小 | `client_id`、真实时间（只用请求序号）；用到了近期性、频率、大小、延迟四类信息 |
+| FIFO | Order of entry into the cache | Accesses, size, latency |
+| LRU | Most recent access | Access count, size, latency |
+| LFU | Cumulative access count (reset after eviction) | Recency, size, latency |
+| **RW-CSF** | Decayed frequency × hit gain ÷ size | `client_id` and real time (it uses only the request number); it uses four kinds of information: recency, frequency, size and latency |
 
-与 GDSF 的区别：GDSF 用累计频率，并用膨胀值 $L$ 实现老化；RW-CSF 不用 $L$，而用指数衰减让旧热点自然褪色。两者使用同一个命中收益 $\Delta T=\max(\ell-h,0)$ 和同一个大小 $s$，所以对比的差别只在"频率怎么累计、老化怎么做"。
-RW-CSF 可以概括为"把 LRFU 的衰减频率扩展到大小和延迟各不相同的 Web 资源，并用 $\Delta T/s$ 作为权重"。
-这个思路不是首创（参考 GreedyDual-Size/GDSF 和 LRFU），组合与论证是本项目自己的。
+Difference from GDSF: GDSF uses cumulative frequency and ages entries with an inflation value $L$; RW-CSF has no $L$ and uses exponential decay so that old hot spots fade on their own. Both use the same hit gain $\Delta T=\max(\ell-h,0)$ and the same size $s$, so the comparison differs only in how frequency is accumulated and how aging is done.
+RW-CSF can be summarized as "extending LRFU's decayed frequency to Web resources of varying size and latency, with $\Delta T/s$ as the weight".
+The idea is not new (see GreedyDual-Size/GDSF and LRFU); the combination and its justification are this project's own.
 
-自检性质（已有测试覆盖）：令 $\Delta T=1,\ s=1,\ H\to\infty$，RW-CSF 与 LFU 的淘汰顺序一致；令 $\Delta T=1,\ s=1,\ H=1$，与 LRU 一致。
+Sanity properties (covered by existing tests): with $\Delta T=1,\ s=1,\ H\to\infty$, RW-CSF produces the same eviction order as LFU; with $\Delta T=1,\ s=1,\ H=1$, it matches LRU.
 
-## 7. 优点、缺点与适用条件
+## 7. Strengths, weaknesses and where it applies
 
-以下"可能更好/更差"是设计时的预期，是否成立以实验结果为准，不预先当作结论。
+The "may be better / may be worse" cases below are expectations from design time. Whether they hold is decided by the experimental results, and they are not presented as conclusions in advance.
 
-**可能更好的情形**
+**Cases where it may do better**
 
-- 混合负载中有大文件消费者：大文件的 $\Delta T/s$ 低，被挤出的速度快，小而慢的热门页面能留得更久。
-- 热点漂移的负载：旧热点自然衰减，不会像 LFU 被历史次数卡住。
-- 资源大小和延迟差异大的负载：LRU、LFU 看不到这些信息。
+- Mixed workloads with large-file consumers: a large file has a low $\Delta T/s$ and is evicted quickly, so small but slow popular pages stay longer.
+- Workloads with drifting hot spots: old hot spots decay naturally instead of being held in place by their historical counts, as in LFU.
+- Workloads with widely varying resource sizes and latencies: LRU and LFU cannot see this information.
 
-**可能更差的情形**
+**Cases where it may do worse**
 
-- 所有资源大小与延迟接近、重复规律稳定：优势消失，表现接近 LRU/LFU 的折中。
-- 字节命中率：策略偏爱小而慢的资源，字节命中率可能不如 LFU。
-- 大文件消费者个体：整体平均响应时间变好，但这类客户端可能变差——这是取舍的直接体现。
-- $H$ 敏感：选得不合适可能退化。（在本项目合成负载的四档 $H$ 范围内没有观察到明显敏感，见 §9，但不排除其他负载。）
+- All resources have similar size and latency and the repetition pattern is stable: the advantage disappears and it behaves like a compromise between LRU and LFU.
+- Byte hit rate: the policy favors small, slow resources, so its byte hit rate may be lower than LFU's.
+- Individual clients that consume large files: average response time improves overall, but such clients may get worse. This is a direct expression of the trade-off.
+- Sensitivity to $H$: a poorly chosen value may degrade performance. On the synthetic tuning traces, the four candidate values of $H$ differ by only about 0.4% (see §9), but this finding **does not generalize**: on the three course traces, varying $H$ from 5 to ∞ changes the average response time at 5 MiB by about 9% to 12% relative to the H=∞ result (an exploratory result; see Section 5 of `docs/course-trace-results.md`).
 
-## 8. 局限
+## 8. Limitations
 
-1. **大文件插入当下仍会挤走别人。** 本策略只能让它下一轮先被淘汰，挡不住这一次。要挡住必须做准入拒绝。
-2. **不做准入拒绝。** `should_admit` 恒为 True。课程说明对"策略能否拒绝准入"有歧义，需先向助教确认；`interface_v1.md` 也规定确认前不得拒绝。`admission` 开关在代码中**没有实现**，只作讨论。
-3. **公平性不放进策略。** 接口回调拿不到 `client_id`。公平性只在分析阶段评价（每客户端命中率与平均响应时间、最差客户端响应时间、Jain 指数）。
-4. **$H$ 在合成负载上选定。** 真实流量可能不同；报告里要明确这一点。
-5. **没有真实 trace。** 所有结论都来自合成负载。
-6. **策略评分依赖固定的 5 ms 命中延迟。** `hit_latency_ms` 默认 5.0，需与引擎一致。命令行 `python -m cache_simulator --hit-latency X` 只改引擎，**不会**传给策略（策略按默认 5.0 构造），所以课程要求的 5 ms 下没有问题，改该参数时需同步修改策略参数。
+1. **A large file still displaces others at the moment of insertion.** The policy can only make it the first to be evicted next time; it cannot prevent this insertion. Preventing it would require admission rejection.
+2. **No admission rejection.** `should_admit` always returns True. The course statement is ambiguous about whether a custom policy may reject admission, so this must be confirmed with the TA; until it is, no policy may rely on admission rejection (see `docs/interface_v1.md` §3.3). RW-CSF does not use rejection. The `admission` switch is **not implemented** in the code and appears only in the discussion.
+3. **Fairness is not part of the policy.** The interface callbacks do not receive `client_id`. Fairness is evaluated only in the analysis stage (per-client hit rate and average response time, worst-client response time, Jain's index).
+4. **$H$ was selected on synthetic workloads.** Real traffic may differ; the report must state this clearly.
+5. **Design and tuning used synthetic workloads only.** The design-time experiments and the choice of $H$ in this document use synthetic traces; results on the three course traces are in `docs/course-trace-results.md`.
+6. **Policy scoring depends on the fixed 5 ms hit latency.** `hit_latency_ms` defaults to 5.0 and must match the engine. The command-line option `python -m cache_simulator --hit-latency X` changes only the engine and is **not** passed to the policy (the policy is constructed with the default 5.0). This is harmless under the course-required 5 ms; when changing that option, the policy parameter must be changed to match.
 
-## 9. $H$ 的选取与记录
+## 9. Choosing and recording $H$
 
-**预先固定的规则（先写下来再跑）：** $H\in\{5,20,100,500\}$；在调参 trace（种子 31415，与正式实验种子 20261111–20261115 不同）上，三种负载、五档容量都跑；对每种负载先对容量取平均响应时间，再对三种负载取平均；选最小者，平局取较小的 $H$。选定后固定，不按负载单独调整。
+**Rule fixed in advance (written down before running):** $H\in\{5,20,100,500\}$. On the tuning traces (seed 31415, different from the formal experiment seeds 20261111–20261115), all three workloads and all five capacities are run. For each workload, the average response time is first averaged over the capacities and then averaged over the three workloads; the smallest value wins, and a tie goes to the smaller $H$. Once chosen, $H$ is fixed and is not adjusted per workload.
 
-**调参结果（种子 31415，large）：**
+**Tuning results (seed 31415, large):**
 
-| $H$ | 平均响应时间（ms） |
+| $H$ | Average response time (ms) |
 |---|---|
 | 5 | 88.3518 |
 | 20 | 87.9753 |
 | 100 | 88.2438 |
 | 500 | 88.2106 |
 
-按规则选定 $H=20$。四个取值之间的差距只有约 0.4%，说明在这四档范围内 RW-CSF 对 $H$ 不敏感，选择 20 依据的是微小差距，不应解读为"20 显著最优"。
+By the rule, $H=20$ was selected. The four values differ by only about 0.4%, which shows that RW-CSF is insensitive to $H$ within these four values on these traces. The choice of 20 rests on a tiny difference and should not be read as "20 is clearly optimal".
 
-复现命令：
+Reproduction command:
 
 ```text
 python d_experiments/run_h_tuning.py --output-dir data/experiments/h-dry-run
 ```
 
-**参数可追溯：** 批量实验把 $H$ 写进每次运行的 `manifest.json` 的 `policy_parameters.CUSTOM.half_life`，因此每个结果都能反查它用的 $H$。批量实验命令 `python -m cache_simulator.experiments` 可以用 `--policy-parameters-json` 传入。`rwcsf.py` 里的默认值 `DEFAULT_HALF_LIFE = 20.0` 与选定值一致。
+**Parameter traceability:** the batch experiments write $H$ into each run's `manifest.json` under `policy_parameters.CUSTOM.half_life`, so every result can be traced back to the $H$ it used. The batch experiment command `python -m cache_simulator.experiments` accepts it through `--policy-parameters-json`. The default `DEFAULT_HALF_LIFE = 20.0` in `rwcsf.py` matches the selected value.
 
-注意：只有 15 个请求的参考 trace 上，$H\ge 20$ 基本等于不衰减；而调参和正式实验用的 trace 有 1440 个请求，$H=20$ 是真实起作用的衰减。
+Note: on the 15-request reference trace, decay has little effect. The trace spans 15 requests, so at the last request the oldest possible access (request 1) is 14 requests old and its weight at $H=20$ is still about 62%; the longest gap between consecutive accesses to the same resource is 6 requests; the tuning traces and the synthetic formal-experiment traces have 1440 requests and the course traces have 3000, so decay at $H=20$ genuinely takes effect there.
 
-## 10. 测试覆盖
+## 10. Test coverage
 
-`tests/test_rwcsf.py`（21 个测试）覆盖：手算优先级与手算序列（RW-CSF 淘汰 B、LRU 淘汰 A、LFU 淘汰 C）、两个退化等价性质（$H=\infty$ 等价 LFU，$H=1$ 等价 LRU）、延迟收益低/体积大/无延迟收益的资源先被淘汰、零字节资源、各开关、`inherit` 与 `forget_limit`、始终准入、缺少大小/延迟信息时的明确报错、构造参数校验、`reset`、重复插入与未登记键的错误、参考 trace 不变量、容量足够大时与 LRU 结果相同。
-`tests/test_gdsf.py`（19 个测试）覆盖 GDSF 基线的手算键值、老化、平局、零字节资源与构造参数校验。
+`tests/test_rwcsf.py` (21 tests) covers: hand-calculated priorities and the hand-calculated sequence (RW-CSF evicts B, LRU evicts A, LFU evicts C); two degenerate equivalence properties ($H=\infty$ is equivalent to LFU, $H=1$ to LRU); eviction first of resources with low latency gain, large size, or no latency gain; zero-byte resources; each switch; `inherit` and `forget_limit`; always-admit behavior; a clear error when size or latency information is missing; constructor parameter validation; `reset`; errors for duplicate insertion and untracked keys; reference-trace invariants; and identical results to LRU when the cache is large enough.
+`tests/test_gdsf.py` (19 tests) covers the GDSF baseline's hand-calculated key values, aging, ties, zero-byte resources and constructor parameter validation.
 
-## 11. 与其他部分的关系
+## 11. Relationship to other parts of the project
 
-- 与 Issue #5、#8 使用相同的容量、延迟与统计模型。
-- 正式对比：FIFO、LRU、LFU、GDSF、RW-CSF × 三种负载 × 五档容量 × 五个种子；消融（去掉延迟、去掉大小、去掉衰减）在固定 $H$ 下进行。
-- 实验脚本在 `d_experiments/`（随实验 PR 提交）；结果表和图由脚本生成，归档位置按团队的结果归档约定。
+- It uses the same capacities, latency and statistics model as Issues #5 and #8.
+- Formal comparison on synthetic workloads: FIFO, LRU, LFU, GDSF and RW-CSF × three workloads × five capacities × five seeds; the ablations (removing latency, removing size, removing decay) are run at a fixed $H$.
+- Formal comparison on the course traces: five policies × three traces × six capacities, 90 runs in total; see `docs/course-trace-results.md`.
+- Experiment scripts are in `d_experiments/` and `d_experiments/course/`; committed result tables are in `data/results/` (synthetic workloads) and `data/results/course/` (course traces), and figures are in `data/results/figures/`.
